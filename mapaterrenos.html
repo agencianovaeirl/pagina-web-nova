@@ -419,10 +419,10 @@
     </a>
 
     <!-- Píldora Desplegable de Proyectos -->
-    <div id="projectsDropdownWrap" class="w-[285px] max-w-[calc(100vw-115px)] pointer-events-none">
+    <div id="projectsDropdownWrap" class="w-auto sm:w-[285px] max-w-[calc(100vw-72px)] sm:max-w-[calc(100vw-115px)] pointer-events-none">
       <!-- Botón píldora compacto -->
-      <button onclick="toggleProjectsDropdown()" id="btnProjectsPill" class="pointer-events-auto glass-panel hover:bg-slate-900/95 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 w-auto max-w-full transition">
-        <div class="flex items-center gap-2.5 min-w-0">
+      <button onclick="toggleProjectsDropdown()" id="btnProjectsPill" class="pointer-events-auto glass-panel hover:bg-slate-900/95 rounded-2xl px-3 sm:px-3.5 py-2 sm:py-2.5 flex items-center justify-between gap-2.5 sm:gap-3 w-auto max-w-full transition shadow-lg">
+        <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <div class="w-7 h-7 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
             <svg class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="10"></circle>
@@ -435,7 +435,7 @@
               <span class="text-[11px] font-extrabold text-white">Proyectos (<span id="sidebarProjCount">1</span>)</span>
               <span id="badgeDbState" class="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-white/10">Local</span>
             </div>
-            <div id="hudProjectName" class="text-[10.5px] font-semibold text-slate-300 truncate max-w-[165px]">Proyecto Fortunato</div>
+            <div id="hudProjectName" class="text-[10.5px] font-semibold text-slate-300 truncate max-w-[125px] sm:max-w-[165px]">Proyecto Fortunato</div>
           </div>
         </div>
         <svg id="projectsPillChevron" class="w-4 h-4 text-slate-300 proj-chevron shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
@@ -443,17 +443,17 @@
         </svg>
       </button>
 
-      <!-- Panel desplegable hacia abajo -->
-      <div id="projectsDropdownPanel" class="hidden pointer-events-auto mt-2 glass-panel rounded-2xl overflow-hidden">
-        <div id="projectsSidebarBody" class="max-h-[calc(100vh-180px)] overflow-y-auto custom-scroll p-2 space-y-1.5">
+      <!-- Panel desplegable hacia abajo (Calibrado para no superponerse en móvil ni escritorio) -->
+      <div id="projectsDropdownPanel" class="hidden pointer-events-auto fixed sm:static top-[64px] sm:top-auto left-3.5 sm:left-0 right-3.5 sm:right-auto sm:mt-2 w-auto sm:w-[310px] max-w-[calc(100vw-28px)] sm:max-w-none glass-panel rounded-2xl overflow-hidden z-[750] shadow-2xl bg-slate-950/95 sm:bg-slate-900/95 border border-sky-400/35">
+        <div id="projectsSidebarBody" class="max-h-[calc(100vh-175px)] sm:max-h-[calc(100vh-180px)] overflow-y-auto custom-scroll p-2 space-y-1.5">
           <!-- Generado dinámicamente por cada proyecto -->
         </div>
       </div>
     </div>
   </div>
 
-  <!-- 4. ESQUINA SUPERIOR DERECHA: FILTROS COMPACTOS POR ESTADO -->
-  <div class="fixed top-3.5 right-3.5 z-[600] glass-panel rounded-2xl p-1 flex items-center gap-1 max-w-[calc(100vw-28px)] overflow-x-auto">
+  <!-- 4. FILTROS COMPACTOS POR ESTADO (En móvil se ubican en fila 2 bajo la barra superior, en desktop en la esquina superior derecha) -->
+  <div class="fixed top-[62px] left-3.5 sm:top-3.5 sm:left-auto sm:right-3.5 z-[580] glass-panel rounded-2xl p-1 flex items-center gap-1 max-w-[calc(100vw-28px)] overflow-x-auto shadow-lg">
     <button onclick="setFilter('ALL')" id="filterAll" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-white/15 text-white transition whitespace-nowrap">
       Todos <span id="cntAll" class="ml-0.5 text-slate-300">7</span>
     </button>
@@ -1470,8 +1470,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         editorHandlesGroup = L.layerGroup().addTo(map2d);
         drawDraftLayerGroup = L.layerGroup().addTo(map2d);
 
-        // Pausar Piloto Automático en interacción del usuario
+        // Pausar Piloto Automático y cerrar dropdown en interacción del usuario
         map2d.on('dragstart zoomstart', () => {
+          if (isProjectsDropdownOpen) {
+            toggleProjectsDropdown(false);
+          }
           if (!isProgrammaticMove && autoPilotActive) {
             stopAutoPilot();
           }
@@ -1491,8 +1494,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           }
         });
 
-        // Clic en el mapa vacío (deseleccionar lote o añadir vértice en modo dibujo)
+        // Clic en el mapa vacío (cerrar dropdown, deseleccionar lote o añadir vértice en modo dibujo)
         map2d.on('click', (e) => {
+          if (isProjectsDropdownOpen) {
+            toggleProjectsDropdown(false);
+          }
           if (isDrawingPolygon) {
             addDrawVertex(e.latlng);
             return;
@@ -1640,8 +1646,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         const isCurrent = currentProject && proj.id === currentProject.id;
         const isVisible = proj.visible !== false;
 
-        // Si el proyecto tiene la visualización desactivada y no es el actual, no dibujarlo
-        if (!isVisible && !isCurrent) return;
+        // Si el proyecto tiene la visualización desactivada, no dibujar ninguno de sus objetos (polígonos, etiquetas ni pin)
+        if (!isVisible) return;
 
         // 1. Pin flotante del proyecto
         let pinLat = proj.lat || DEFAULT_LAT;
@@ -1934,10 +1940,22 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       }
     }
 
+    // Cerrar lista desplegable de proyectos al hacer clic/tap fuera
+    document.addEventListener('click', (e) => {
+      if (!isProjectsDropdownOpen) return;
+      const wrap = document.getElementById('projectsDropdownWrap');
+      const panel = document.getElementById('projectsDropdownPanel');
+      if (wrap && wrap.contains(e.target)) return;
+      if (panel && panel.contains(e.target)) return;
+      toggleProjectsDropdown(false);
+    });
+
     function toggleProjectDropdown(projId) {
       if (expandedProjectIds.has(projId)) {
         expandedProjectIds.delete(projId);
       } else {
+        // Al dar clic se abre la pestaña del proyecto y se cierra automáticamente el que ya estaba abierto
+        expandedProjectIds.clear();
         expandedProjectIds.add(projId);
       }
       renderProjectsSidebar();
@@ -1945,8 +1963,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
     function selectProjectFromSidebar(projId) {
       stopAutoPilot();
+      // Abrir exclusivamente este proyecto y cerrar cualquier otro que esté abierto
+      expandedProjectIds.clear();
       expandedProjectIds.add(projId);
       switchProject(projId, true);
+      renderProjectsSidebar();
     }
 
     function flyToLotFromSidebar(projId, lotId) {
@@ -2232,10 +2253,13 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       if (!found) return;
       currentProject = found;
       selectedLotId = null;
+      expandedProjectIds.clear();
+      expandedProjectIds.add(found.id);
       syncProjectFormUI();
       syncLotDataForm();
       updateVisibilityButtonState();
       renderAllProjectsAndLots();
+      renderProjectsSidebar();
       if (shouldFly) flyToProject(currentProject);
     }
 
@@ -2276,7 +2300,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       renderCustomLinesLightweight();
       rebuildEditorHandles();
       updateCalcoOverlayPosition();
-      showToast(currentProject.visible !== false ? '👁️ Visualización del proyecto activada.' : '👁️‍🗨️ Visualización del proyecto desactivada.');
+      showToast(currentProject.visible !== false ? '👁️ Visualización activada (polígonos, textos y líneas visibles).' : '👁️‍🗨️ Visualización desactivada (polígonos, textos y líneas ocultos).');
     }
 
     function updateVisibilityButtonState() {
