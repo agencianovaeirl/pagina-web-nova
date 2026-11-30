@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="referrer" content="no-referrer" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
@@ -318,10 +319,10 @@
       cursor: pointer;
     }
 
-    /* Pane de carreteras acentuadas para Modo Híbrido (sin POIs ni textos de lugares) */
+    /* Pane de carreteras acentuadas (Líneas amarillas de pistas principales y grises de carreteras) */
     .leaflet-roadsPane-pane {
-      filter: brightness(1.45) contrast(2.1) saturate(2.4) drop-shadow(0 0 2px rgba(255, 200, 0, 0.9)) drop-shadow(0 0 1px #000);
-      opacity: 0.95;
+      filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.85));
+      opacity: 0.96;
       pointer-events: none !important;
     }
 
@@ -459,22 +460,22 @@
     </button>
     <button onclick="setFilter('Disponible')" id="filterDisp" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/15 transition flex items-center gap-1 whitespace-nowrap">
       <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-      Disponible <span id="cntDisp" class="font-bold">0</span>
+      Disponible <span id="cntDisp" class="font-bold">4</span>
     </button>
     <button onclick="setFilter('Reservado')" id="filterRes" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-amber-300 hover:bg-amber-500/15 transition flex items-center gap-1 whitespace-nowrap">
       <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-      Reservado <span id="cntRes" class="font-bold">0</span>
+      Reservado <span id="cntRes" class="font-bold">2</span>
     </button>
     <button onclick="setFilter('Vendido')" id="filterVend" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-red-300 hover:bg-red-500/15 transition flex items-center gap-1 whitespace-nowrap">
       <span class="w-2 h-2 rounded-full bg-red-400"></span>
-      Vendido <span id="cntVend" class="font-bold">0</span>
+      Vendido <span id="cntVend" class="font-bold">1</span>
     </button>
   </div>
 
   <!-- 5. DOCK FLOTANTE INFERIOR CENTRADO (TODOS LOS ICONOS PRINCIPALES) -->
   <nav id="bottomDock" class="glass-panel rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto">
-    <!-- 1) Satélite / Híbrido -->
-    <button onclick="toggleSatelliteStyle()" id="btnSatToggle" class="dock-btn bg-sky-500/20 text-sky-300 hover:bg-sky-500/30 border border-sky-400/30" title="Alternar entre Satélite puro e Híbrido (carreteras + distritos)">
+    <!-- 1) Satélite / Carreteras -->
+    <button onclick="toggleSatelliteStyle()" id="btnSatToggle" class="dock-btn bg-sky-500 text-slate-950 font-extrabold border border-sky-300 shadow-md shadow-sky-500/25" title="Alternar entre Carreteras (pistas principales y secundarias) y Satélite puro">
       <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M13 7 9 3 5 7l4 4"></path>
         <path d="m17 11 4 4-4 4-4-4"></path>
@@ -482,7 +483,7 @@
         <path d="m16 8 3-3"></path>
         <path d="M9 21a6 6 0 0 0-6-6"></path>
       </svg>
-      <span id="lblSatToggle">Satélite</span>
+      <span id="lblSatToggle">Carreteras</span>
     </button>
 
     <div class="w-px h-6 bg-white/10 mx-0.5 shrink-0"></div>
@@ -1082,7 +1083,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     let filterStatus = 'ALL';
 
     let viewMode = '2d';      // '2d' | '3d'
-    let satelliteMode = 's';  // 's' = Satélite | 'y' = Híbrido
+    let satelliteMode = 'y';  // 'y' = Carreteras activas (amarillas y grises) | 's' = Satélite Puro
     let isEditorOpen = false;
     let activeEditorTab = 1;
     let showCalco = false;
@@ -1354,24 +1355,36 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                 if (!p.lng || isNaN(p.lng)) p.lng = DEFAULT_LNG;
                 if (!Array.isArray(p.custom_lines)) p.custom_lines = [];
                 if (!Array.isArray(p.custom_texts)) p.custom_texts = [];
-                if (!Array.isArray(p.lotes) || p.lotes.length === 0) {
+
+                const hasValidLotes = Array.isArray(p.lotes) && p.lotes.length > 0 && p.lotes.some(l => Array.isArray(l.coords) && l.coords.length >= 3);
+                if (!hasValidLotes) {
                   if (p.id === 'proj-fortunato' || (p.nombre && p.nombre.toLowerCase().includes('fortunato'))) {
                     p.lotes = buildFortunatoLots(p.lat, p.lng);
                   }
                 }
-                // Normalizar estados de los lotes
+
+                // Normalizar coordenadas y estados de los lotes
                 (p.lotes || []).forEach(lot => {
+                  if (Array.isArray(lot.coords)) {
+                    lot.coords = lot.coords.map(c => {
+                      if (Array.isArray(c) && c.length >= 2) return { lat: Number(c[0]), lng: Number(c[1]) };
+                      if (c && typeof c === 'object') return { lat: Number(c.lat ?? c.latitude), lng: Number(c.lng ?? c.lon ?? c.longitude) };
+                      return c;
+                    }).filter(c => c && !isNaN(c.lat) && !isNaN(c.lng));
+                  }
                   const s = String(lot.status || '').trim().toLowerCase();
                   if (s === 'vendido') lot.status = 'Vendido';
                   else if (s === 'reservado') lot.status = 'Reservado';
                   else lot.status = 'Disponible';
                 });
+
                 p.custom_texts.forEach(t => {
                   if (!t.size || t.size === 15 || t.size === 16 || t.size === 20) t.size = 11;
                 });
               });
               currentProject = projects[0];
               saveProjectsLocal();
+              updateHudCounters();
               return;
             }
           }
@@ -1382,6 +1395,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       projects = [createDefaultProject()];
       currentProject = projects[0];
       saveProjectsLocal();
+      updateHudCounters();
     }
 
     function abrirModuloDetectarLotes(initialTab = 'lotes') {
@@ -1441,7 +1455,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             const scale = Math.pow(2, coords.z - z);
             const x = Math.floor(coords.x / scale);
             const y = Math.floor(coords.y / scale);
-            tile.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+            tile.src = `https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
           });
         };
 
@@ -1455,11 +1469,13 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         }).addTo(map2d);
         attachEsriFallback(googleSatLayer);
 
-        // Capa de SOLO carreteras principales (sin calles locales) para Modo Híbrido
+        // Capa de carreteras acentuadas (Líneas amarillas de pistas principales y grises de carreteras)
         roadsOverlayLayer = L.layerGroup();
-
-        // Capa de nombres SOLO de distritos para Modo Híbrido
-        districtsLayerGroup = L.layerGroup();
+        districtsLayerGroup = L.layerGroup(); // Inicializado limpio para evitar errores
+        if (satelliteMode === 'y') {
+          roadsOverlayLayer.addTo(map2d);
+          setTimeout(() => { fetchHighwaysOnlySilent(); }, 300);
+        }
 
         // Grupos de capas vectoriales
         polygonsLayerGroup = L.layerGroup().addTo(map2d);
@@ -1486,10 +1502,9 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           updateLabelsVisibilityByZoom();
         });
 
-        // Al mover en Modo Híbrido, cargar solo carreteras principales y distritos
+        // Al mover el mapa, cargar pistas principales (amarillas) y carreteras (grises) del área visible
         map2d.on('moveend', () => {
           if (satelliteMode === 'y') {
-            fetchNearbyDistrictsSilent();
             fetchHighwaysOnlySilent();
           }
         });
@@ -1519,10 +1534,12 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         });
 
         // Forzar cálculo de tamaño inmediato y en resize
-        map2d.invalidateSize();
-        setTimeout(() => { if (map2d) map2d.invalidateSize(); }, 250);
+        map2d.invalidateSize(true);
+        requestAnimationFrame(() => { if (map2d) map2d.invalidateSize(true); });
+        setTimeout(() => { if (map2d) map2d.invalidateSize(true); }, 150);
+        setTimeout(() => { if (map2d) map2d.invalidateSize(true); }, 500);
         window.addEventListener('resize', () => {
-          if (map2d && viewMode === '2d') map2d.invalidateSize();
+          if (map2d && viewMode === '2d') map2d.invalidateSize(true);
         });
 
         renderAllProjectsAndLots();
@@ -1601,35 +1618,61 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     async function fetchHighwaysOnlySilent() {
       if (!map2d || !roadsOverlayLayer || satelliteMode !== 'y') return;
       const c = map2d.getCenter();
-      const cellKey = `${Math.round(c.lat * 8)}_${Math.round(c.lng * 8)}`;
+      const z = map2d.getZoom();
+      if (z < 7) return;
+      const cellKey = `${Math.round(c.lat * 6)}_${Math.round(c.lng * 6)}_${z < 12 ? 'lo' : 'hi'}`;
       if (highwaysFetchedCells.has(cellKey)) return;
       highwaysFetchedCells.add(cellKey);
 
-      const b = map2d.getBounds().pad(0.25);
+      const b = map2d.getBounds().pad(0.35);
       const bbox = `${b.getSouth().toFixed(4)},${b.getWest().toFixed(4)},${b.getNorth().toFixed(4)},${b.getEast().toFixed(4)}`;
-      const query = `[out:json][timeout:8];way["highway"~"^(motorway|trunk|primary|secondary)$"](${bbox});out geom;`;
-      try {
-        const res = await fetch('https://overpass-api.de/api/interpreter', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: 'data=' + encodeURIComponent(query)
-        });
-        if (!res.ok) return;
-        const json = await res.json();
-        (json.elements || []).forEach(el => {
-          if (el.type === 'way' && Array.isArray(el.geometry) && !drawnHighwayIds.has(el.id)) {
-            drawnHighwayIds.add(el.id);
-            const pts = el.geometry.map(g => [g.lat, g.lon]);
-            L.polyline(pts, {
-              pane: 'roadsPane',
-              color: '#facc15',
-              weight: 3.2,
-              opacity: 0.92,
-              interactive: false
-            }).addTo(roadsOverlayLayer);
+      const query = `[out:json][timeout:10];way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified)$"](${bbox});out geom;`;
+
+      const endpoints = [
+        'https://overpass-api.de/api/interpreter',
+        'https://overpass.kumi.systems/api/interpreter',
+        'https://lz4.overpass-api.de/api/interpreter'
+      ];
+
+      let json = null;
+      for (const ep of endpoints) {
+        try {
+          const res = await fetch(ep, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'data=' + encodeURIComponent(query)
+          });
+          if (res.ok) {
+            json = await res.json();
+            break;
           }
-        });
-      } catch (e) {}
+        } catch (err) {}
+      }
+      if (!json || !Array.isArray(json.elements)) return;
+
+      json.elements.forEach(el => {
+        if (el.type === 'way' && Array.isArray(el.geometry) && !drawnHighwayIds.has(el.id)) {
+          drawnHighwayIds.add(el.id);
+          const pts = el.geometry.map(g => [g.lat, g.lon]);
+          const hw = (el.tags && el.tags.highway) ? String(el.tags.highway).toLowerCase() : '';
+          const isMain = /^(motorway|trunk|primary)/.test(hw);
+
+          // Pistas principales en amarillo (#facc15), carreteras en gris (#cbd5e1)
+          const lineColor = isMain ? '#facc15' : '#cbd5e1';
+          const lineWeight = isMain ? 3.6 : 2.2;
+          const lineOpacity = isMain ? 0.96 : 0.90;
+
+          L.polyline(pts, {
+            pane: 'roadsPane',
+            color: lineColor,
+            weight: lineWeight,
+            opacity: lineOpacity,
+            lineCap: 'round',
+            lineJoin: 'round',
+            interactive: false
+          }).addTo(roadsOverlayLayer);
+        }
+      });
     }
 
     // =========================================================================
@@ -2120,21 +2163,16 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         if (map2d && roadsOverlayLayer) map2d.removeLayer(roadsOverlayLayer);
         if (map2d && districtsLayerGroup) map2d.removeLayer(districtsLayerGroup);
         if (lbl) lbl.textContent = 'Satélite';
-        if (btn) btn.className = 'dock-btn bg-sky-500/20 text-sky-300 hover:bg-sky-500/30 border border-sky-400/30';
-        showToast('Vista Google Earth Satélite activada.');
+        if (btn) btn.className = 'dock-btn text-slate-200 hover:bg-white/10 border border-transparent';
+        showToast('Vista Satélite puro activada.');
       } else {
         if (map2d && roadsOverlayLayer) {
           roadsOverlayLayer.addTo(map2d);
           fetchHighwaysOnlySilent();
         }
-        if (map2d && districtsLayerGroup) {
-          districtsLayerGroup.addTo(map2d);
-          renderDistrictLabels2D();
-          fetchNearbyDistrictsSilent();
-        }
-        if (lbl) lbl.textContent = 'Híbrido';
-        if (btn) btn.className = 'dock-btn bg-sky-500 text-slate-950 font-extrabold border border-sky-300';
-        showToast('Modo Híbrido: Carreteras acentuadas y solo distritos.');
+        if (lbl) lbl.textContent = 'Carreteras';
+        if (btn) btn.className = 'dock-btn bg-sky-500 text-slate-950 font-extrabold border border-sky-300 shadow-md shadow-sky-500/25';
+        showToast('Mostrando pistas principales (amarillas) y carreteras (grises).');
       }
 
       if (viewMode === '3d') {
@@ -2402,12 +2440,20 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       }
       if (!map2d) return;
       const pts = [];
-      (proj.lotes || []).forEach(l => (l.coords || []).forEach(c => pts.push([c.lat, c.lng])));
+      (proj.lotes || []).forEach(l => (l.coords || []).forEach(c => {
+        if (c && typeof c.lat === 'number' && typeof c.lng === 'number' && !isNaN(c.lat) && !isNaN(c.lng)) {
+          pts.push([c.lat, c.lng]);
+        }
+      }));
       isProgrammaticMove = true;
       if (pts.length >= 3) {
-        map2d.flyToBounds(L.latLngBounds(pts).pad(0.32), { maxZoom: 19, duration: 0.9 });
+        try {
+          map2d.flyToBounds(L.latLngBounds(pts).pad(0.32), { maxZoom: 19, duration: 0.9 });
+        } catch (e) {
+          map2d.flyTo([proj.lat || DEFAULT_LAT, proj.lng || DEFAULT_LNG], 19, { duration: 0.9 });
+        }
       } else {
-        map2d.flyTo([proj.lat, proj.lng], 19, { duration: 0.9 });
+        map2d.flyTo([proj.lat || DEFAULT_LAT, proj.lng || DEFAULT_LNG], 19, { duration: 0.9 });
       }
       setTimeout(() => { isProgrammaticMove = false; }, 1000);
     }
@@ -2416,8 +2462,12 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       stopAutoPilot();
       const allPts = [];
       projects.forEach(p => {
-        allPts.push([p.lat, p.lng]);
-        (p.lotes || []).forEach(l => (l.coords || []).forEach(c => allPts.push([c.lat, c.lng])));
+        if (p && typeof p.lat === 'number' && typeof p.lng === 'number') allPts.push([p.lat, p.lng]);
+        (p.lotes || []).forEach(l => (l.coords || []).forEach(c => {
+          if (c && typeof c.lat === 'number' && typeof c.lng === 'number' && !isNaN(c.lat) && !isNaN(c.lng)) {
+            allPts.push([c.lat, c.lng]);
+          }
+        }));
       });
       if (!allPts.length) return;
 
@@ -6202,6 +6252,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     document.addEventListener('DOMContentLoaded', () => {
       try {
         loadProjectsLocal();
+        updateHudCounters();
         initMap2D();
         // Conexión y sincronización automática en segundo plano con Supabase
         setTimeout(() => {
@@ -6209,6 +6260,14 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         }, 400);
       } catch (err) {
         console.error('Error crítico al arrancar la aplicación:', err);
+      }
+    });
+
+    window.addEventListener('load', () => {
+      if (map2d) {
+        map2d.invalidateSize(true);
+        renderAllProjectsAndLots();
+        updateHudCounters();
       }
     });
   </script>
