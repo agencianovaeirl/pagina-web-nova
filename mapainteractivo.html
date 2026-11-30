@@ -322,7 +322,6 @@
     /* Pane de carreteras acentuadas (Líneas amarillas de pistas principales y grises de carreteras) */
     .leaflet-roadsPane-pane {
       filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.85));
-      opacity: 0.96;
       pointer-events: none !important;
     }
 
@@ -1471,10 +1470,15 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
         // Capa de carreteras acentuadas (Líneas amarillas de pistas principales y grises de carreteras)
         roadsOverlayLayer = L.layerGroup();
-        districtsLayerGroup = L.layerGroup(); // Inicializado limpio para evitar errores
+        districtsLayerGroup = L.layerGroup();
         if (satelliteMode === 'y') {
           roadsOverlayLayer.addTo(map2d);
-          setTimeout(() => { fetchHighwaysOnlySilent(); }, 300);
+          districtsLayerGroup.addTo(map2d);
+          renderDistrictLabels2D();
+          setTimeout(() => {
+            fetchHighwaysOnlySilent();
+            fetchNearbyDistrictsSilent();
+          }, 300);
         }
 
         // Grupos de capas vectoriales
@@ -1502,10 +1506,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           updateLabelsVisibilityByZoom();
         });
 
-        // Al mover el mapa, cargar pistas principales (amarillas) y carreteras (grises) del área visible
+        // Al mover el mapa, cargar pistas principales (amarillas), carreteras (grises) y distritos
         map2d.on('moveend', () => {
           if (satelliteMode === 'y') {
             fetchHighwaysOnlySilent();
+            fetchNearbyDistrictsSilent();
           }
         });
 
@@ -1576,9 +1581,9 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     }
 
     async function fetchNearbyDistrictsSilent() {
-      if (!map2d || satelliteMode !== 'y') return;
+      if (!map2d || satelliteMode !== 'y' || !districtsLayerGroup) return;
       const z = map2d.getZoom();
-      if (z < 9 || z > 15) return;
+      if (z < 8 || z > 16) return;
       const c = map2d.getCenter();
       // Celda de caché cada ~0.35° para evitar consultas repetidas
       const cellKey = `${Math.round(c.lat * 3)}_${Math.round(c.lng * 3)}`;
@@ -1587,29 +1592,37 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
       const b = map2d.getBounds();
       const bbox = `${b.getSouth().toFixed(4)},${b.getWest().toFixed(4)},${b.getNorth().toFixed(4)},${b.getEast().toFixed(4)}`;
-      const query = `[out:json][timeout:6];node["place"~"municipality|city"]["admin_level"~"8|6"](${bbox});out;`;
-      try {
-        const res = await fetch('https://overpass-api.de/api/interpreter', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: 'data=' + encodeURIComponent(query)
-        });
-        if (!res.ok) return;
-        const json = await res.json();
-        let added = false;
-        (json.elements || []).forEach(el => {
-          const name = (el.tags && el.tags.name) ? el.tags.name.trim().toUpperCase() : '';
-          if (name && typeof el.lat === 'number' && typeof el.lon === 'number' && !dynamicDistrictsMap.has(name)) {
-            dynamicDistrictsMap.set(name, { name, lat: el.lat, lng: el.lon });
-            added = true;
+      const query = `[out:json][timeout:8];node["place"~"municipality|city"]["admin_level"~"8|6"](${bbox});out;`;
+      const endpoints = [
+        'https://overpass-api.de/api/interpreter',
+        'https://overpass.kumi.systems/api/interpreter',
+        'https://lz4.overpass-api.de/api/interpreter'
+      ];
+      let json = null;
+      for (const ep of endpoints) {
+        try {
+          const res = await fetch(ep, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'data=' + encodeURIComponent(query)
+          });
+          if (res.ok) {
+            json = await res.json();
+            break;
           }
-        });
-        if (added && satelliteMode === 'y') {
-          renderDistrictLabels2D();
-          if (viewMode === '3d') earth3D.rebuildLotsAndPins();
+        } catch (e) {}
+      }
+      if (!json || !Array.isArray(json.elements)) return;
+      let added = false;
+      json.elements.forEach(el => {
+        const name = (el.tags && el.tags.name) ? el.tags.name.trim().toUpperCase() : '';
+        if (name && typeof el.lat === 'number' && typeof el.lon === 'number' && !dynamicDistrictsMap.has(name)) {
+          dynamicDistrictsMap.set(name, { name, lat: el.lat, lng: el.lon });
+          added = true;
         }
-      } catch (e) {
-        // Fallo silencioso si no hay conexión o Overpass limita
+      });
+      if (added && satelliteMode === 'y') {
+        renderDistrictLabels2D();
       }
     }
 
@@ -1657,10 +1670,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           const hw = (el.tags && el.tags.highway) ? String(el.tags.highway).toLowerCase() : '';
           const isMain = /^(motorway|trunk|primary)/.test(hw);
 
-          // Pistas principales en amarillo (#facc15), carreteras en gris (#cbd5e1)
+          // Pistas principales en amarillo (#facc15, 2.6px, 0.6), carreteras en gris (#cbd5e1, 1.2px, 0.6)
           const lineColor = isMain ? '#facc15' : '#cbd5e1';
-          const lineWeight = isMain ? 3.6 : 2.2;
-          const lineOpacity = isMain ? 0.96 : 0.90;
+          const lineWeight = isMain ? 2.6 : 1.2;
+          const lineOpacity = 0.6;
 
           L.polyline(pts, {
             pane: 'roadsPane',
@@ -2170,9 +2183,14 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           roadsOverlayLayer.addTo(map2d);
           fetchHighwaysOnlySilent();
         }
+        if (map2d && districtsLayerGroup) {
+          districtsLayerGroup.addTo(map2d);
+          renderDistrictLabels2D();
+          fetchNearbyDistrictsSilent();
+        }
         if (lbl) lbl.textContent = 'Carreteras';
         if (btn) btn.className = 'dock-btn bg-sky-500 text-slate-950 font-extrabold border border-sky-300 shadow-md shadow-sky-500/25';
-        showToast('Mostrando pistas principales (amarillas) y carreteras (grises).');
+        showToast('Mostrando pistas principales (amarillas), carreteras (grises) y distritos.');
       }
 
       if (viewMode === '3d') {
