@@ -473,7 +473,7 @@
   </div>
 
   <!-- 4. FILTROS COMPACTOS POR ESTADO (En móvil se ubican en fila 2 bajo la barra superior, en desktop en la esquina superior derecha) -->
-  <div class="fixed top-[62px] left-3.5 sm:top-3.5 sm:left-auto sm:right-3.5 z-[580] glass-panel rounded-2xl p-1 flex items-center gap-1 max-w-[calc(100vw-28px)] overflow-x-auto shadow-lg">
+  <div id="topFiltersBar" class="fixed top-[62px] left-3.5 sm:top-3.5 sm:left-auto sm:right-3.5 z-[580] glass-panel rounded-2xl p-1 flex items-center gap-1 max-w-[calc(100vw-28px)] overflow-x-auto shadow-lg">
     <button onclick="setFilter('ALL')" id="filterAll" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-white/15 text-white transition whitespace-nowrap">
       Todos <span id="cntAll" class="ml-0.5 text-slate-300">7</span>
     </button>
@@ -493,16 +493,12 @@
 
   <!-- 5. DOCK FLOTANTE INFERIOR CENTRADO (TODOS LOS ICONOS PRINCIPALES) -->
   <nav id="bottomDock" class="glass-panel rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto">
-    <!-- 1) Satélite / Carreteras -->
-    <button onclick="toggleSatelliteStyle()" id="btnSatToggle" class="dock-btn bg-sky-500 text-slate-950 font-extrabold border border-sky-300 shadow-md shadow-sky-500/25" title="Alternar entre Carreteras (pistas principales y secundarias) y Satélite puro">
-      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M13 7 9 3 5 7l4 4"></path>
-        <path d="m17 11 4 4-4 4-4-4"></path>
-        <path d="m8 12 4 4 6-6-4-4Z"></path>
-        <path d="m16 8 3-3"></path>
-        <path d="M9 21a6 6 0 0 0-6-6"></path>
+    <!-- 1) Iniciar RUTA (Navegación GPS estilo Google Maps) -->
+    <button onclick="handleStartRouteDock()" id="btnStartRouteDock" class="dock-btn bg-gradient-to-r from-sky-400 via-teal-400 to-emerald-400 hover:from-sky-300 hover:to-emerald-300 text-slate-950 font-extrabold shadow-lg shadow-sky-500/25 border border-sky-300/60" title="Iniciar ruta y navegación GPS estilo Google Maps">
+      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+        <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
       </svg>
-      <span id="lblSatToggle">Carreteras</span>
+      <span id="lblStartRouteDock">Iniciar RUTA</span>
     </button>
 
     <div class="w-px h-6 bg-white/10 mx-0.5 shrink-0"></div>
@@ -515,25 +511,15 @@
       <span>Ver Todos</span>
     </button>
 
-    <!-- 3) Supabase -->
-    <button onclick="openSupabaseModal()" class="dock-btn text-emerald-300 hover:bg-emerald-500/15" title="Base de datos Supabase (nova_propiedades)">
-      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
-        <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
-        <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
-      </svg>
-      <span>Supabase</span>
-    </button>
-
     <div class="w-px h-6 bg-white/10 mx-0.5 shrink-0"></div>
 
-    <!-- 4) Modo Editor (Acceso directo, sin clave) -->
+    <!-- 3) Editor -->
     <button onclick="toggleEditor()" id="btnToggleEditor" class="dock-btn bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold shadow-lg shadow-amber-500/20">
       <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
         <path d="M12 20h9"></path>
         <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"></path>
       </svg>
-      <span>Modo Editor</span>
+      <span>Editor</span>
     </button>
   </nav>
 
@@ -546,6 +532,39 @@
     <button onclick="handleZoomOut()" class="p-2 rounded-xl text-slate-200 hover:bg-white/10 transition" title="Alejar">
       <svg class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
     </button>
+  </div>
+
+  <!-- 5A. HUD SUPERIOR DE NAVEGACIÓN ACTIVA ESTILO GOOGLE MAPS -->
+  <div id="googleNavHud" class="hidden fixed top-3.5 left-1/2 -translate-x-1/2 z-[680] w-[94vw] max-w-[480px] rounded-2xl bg-emerald-950/95 border border-emerald-400/50 shadow-2xl backdrop-blur-xl overflow-hidden">
+    <div class="p-3 flex items-center gap-3 bg-gradient-to-r from-emerald-700/90 via-emerald-800/90 to-teal-900/90">
+      <div id="navHudIcon" class="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0 text-white shadow-inner">
+        <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+      </div>
+      <div class="min-w-0 flex-1">
+        <div class="flex items-baseline gap-2">
+          <span id="navHudStepDist" class="text-base font-black text-white tracking-tight">--</span>
+          <span id="navHudDestLabel" class="text-[10px] font-bold text-emerald-200/90 truncate">Destino</span>
+        </div>
+        <p id="navHudInstruction" class="text-xs font-extrabold text-emerald-50 truncate leading-snug">Calculando ruta en carretera...</p>
+      </div>
+      <button onclick="toggleNavVoice()" id="navHudVoiceBtn" type="button" class="w-8 h-8 rounded-xl bg-black/25 hover:bg-black/40 text-white flex items-center justify-center transition shrink-0 cursor-pointer" title="Activar/Silenciar voz guía">
+        <span id="navHudVoiceIcon" class="text-sm">🔇</span>
+      </button>
+      <button onclick="stopGoogleMapsNavigation()" type="button" class="w-8 h-8 rounded-xl bg-rose-500/80 hover:bg-rose-500 text-white flex items-center justify-center transition shrink-0 cursor-pointer" title="Finalizar navegación">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+      </button>
+    </div>
+    <div class="px-3 py-2 bg-slate-950/90 flex items-center justify-between gap-2 text-[11px]">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+        <span id="navHudMeta" class="font-extrabold text-emerald-300 truncate">-- min · -- km · Llegada --:--</span>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="recenterNavigationCamera()" id="btnNavRecenter" type="button" class="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-300 font-bold text-[10px] transition cursor-pointer" title="Centrar en mi ubicación GPS">📍 Centrar</button>
+        <button onclick="fitEntireActiveRoute()" type="button" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 font-bold text-[10px] transition cursor-pointer" title="Ver ruta completa">🗺️ Ver ruta</button>
+        <a id="navHudGmapsLink" href="#" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-300 font-bold text-[10px] transition" title="Abrir en la app de Google Maps">Google Maps ↗</a>
+      </div>
+    </div>
   </div>
 
   <!-- 5B. TARJETA FLOTANTE DE LOCALIZACIÓN Y RUTA (AL DAR CLIC EN UN POLÍGONO O LUGAR DEL MAPA) -->
@@ -579,15 +598,9 @@
       <button onclick="clearActiveRoute()" type="button" class="text-[10px] text-rose-300 hover:text-rose-200 underline font-bold shrink-0 cursor-pointer">Quitar ruta</button>
     </div>
 
-    <!-- Botones de Acción -->
+    <!-- Botones de Navegación Externa -->
     <div class="grid grid-cols-2 gap-2 mt-3">
-      <!-- Botón Principal: IR CON RUTA (Trazar en el mapa + Navegación) -->
-      <button onclick="triggerGoWithRoute()" id="btnGoWithRoute" type="button" class="col-span-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-sky-500 via-emerald-400 to-teal-400 hover:from-sky-400 hover:to-emerald-300 text-slate-950 font-black text-xs shadow-lg shadow-sky-500/25 flex items-center justify-center gap-2 transition active:scale-98 cursor-pointer">
-        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="3 11 22 2 13 21 11 13 3 11"></polygon></svg>
-        <span id="btnGoWithRouteText">🚗 IR CON RUTA (CÓMO LLEGAR)</span>
-      </button>
-
-      <!-- Botón Google Maps Directo -->
+      <!-- Botón Google Maps Directo (Navegación Turn-by-Turn) -->
       <a id="btnGoogleMapsNav" href="#" target="_blank" rel="noopener noreferrer" class="py-2 px-2.5 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-white/15 text-slate-200 hover:text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
         <svg class="w-3.5 h-3.5 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"></path><circle cx="12" cy="10" r="3"></circle></svg>
         <span>Google Maps</span>
@@ -642,11 +655,19 @@
       <div id="editorTab1" class="space-y-3.5">
         <!-- Selector y Guardado de Proyecto -->
         <div class="space-y-2">
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center justify-between gap-1.5 flex-wrap">
             <label class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Proyecto Activo</label>
-            <div class="flex items-center gap-2">
-              <button onclick="createNewProject()" class="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 transition">+ Nuevo</button>
+            <div class="flex items-center gap-1.5">
+              <button onclick="createNewProject()" class="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 transition px-1">+ Nuevo</button>
               <button onclick="saveCurrentProjectNow()" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 text-[10.5px] font-bold transition">Guardar</button>
+              <button onclick="openSupabaseModal()" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10.5px] font-bold transition flex items-center gap-1 cursor-pointer" title="Base de datos Supabase (nova_propiedades)">
+                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+                  <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+                  <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+                </svg>
+                <span>Supabase</span>
+              </button>
             </div>
           </div>
           <div class="flex items-center gap-1.5">
@@ -1195,10 +1216,22 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     let draftPolyline = null;
     let draftMarkers = [];
 
-    // Sistema de localización de puntos y ruta ("IR con ruta")
+    // Sistema de localización de puntos y navegación estilo Google Maps ("Iniciar RUTA")
     let clickedLocationLayer = null;
     let activeRouteLayer = null;
     let currentDestinationCoords = null; // { lat, lng, label, projName, lotCode, area, price, status }
+    let isNavigatingMode = false;
+    let navWatchId = null;
+    let navFollowCamera = true;
+    let navVoiceEnabled = false;
+    let navUserMarker = null;
+    let navRouteMainLine = null;
+    let navSteps = [];
+    let navCurrentStepIndex = 0;
+    let navLastSpokenStep = -1;
+    let navTotalDurationSec = 0;
+    let navTotalDistanceMeters = 0;
+    let navLastOriginCoords = null;
 
     // Distritos precargados de la región Cusco (SOLO nombres de distrito, sin POIs)
     const BASE_DISTRICTS = [
@@ -1584,6 +1617,17 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         map2d.on('move zoom zoomend moveend viewreset', () => {
           updateCalcoOverlayPosition();
           updateLabelsVisibilityByZoom();
+        });
+
+        // Si el usuario arrastra el mapa durante la navegación, pausar seguimiento automático
+        map2d.on('dragstart', () => {
+          if (isNavigatingMode) {
+            navFollowCamera = false;
+            const recenterBtn = document.getElementById('btnNavRecenter');
+            if (recenterBtn) {
+              recenterBtn.classList.add('ring-2', 'ring-sky-400', 'animate-pulse');
+            }
+          }
         });
 
         // Al mover el mapa, cargar pistas principales (amarillas), carreteras (grises) y distritos
@@ -2074,6 +2118,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     // =========================================================================
     function openRouteCardForLot(lot, proj, centroid) {
       if (!lot || !centroid) return;
+      if (isNavigatingMode) stopGoogleMapsNavigation(true);
       currentDestinationCoords = {
         lat: centroid.lat,
         lng: centroid.lng,
@@ -2124,7 +2169,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         `;
       }
 
-      if (gmaps) gmaps.href = `https://www.google.com/maps/dir/?api=1&destination=${centroid.lat},${centroid.lng}`;
+      if (gmaps) gmaps.href = `https://www.google.com/maps/dir/?api=1&destination=${centroid.lat},${centroid.lng}&travelmode=driving&dir_action=navigate`;
       if (waze) waze.href = `https://waze.com/ul?ll=${centroid.lat},${centroid.lng}&navigate=yes`;
 
       resetRouteButtonState();
@@ -2136,6 +2181,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
     function openRouteCardForMapLocation(latlng) {
       if (!latlng || typeof latlng.lat !== 'number') return;
+      if (isNavigatingMode) stopGoogleMapsNavigation(true);
       currentDestinationCoords = {
         lat: latlng.lat,
         lng: latlng.lng,
@@ -2193,7 +2239,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         `;
       }
 
-      if (gmaps) gmaps.href = `https://www.google.com/maps/dir/?api=1&destination=${latlng.lat},${latlng.lng}`;
+      if (gmaps) gmaps.href = `https://www.google.com/maps/dir/?api=1&destination=${latlng.lat},${latlng.lng}&travelmode=driving&dir_action=navigate`;
       if (waze) waze.href = `https://waze.com/ul?ll=${latlng.lat},${latlng.lng}&navigate=yes`;
 
       resetRouteButtonState();
@@ -2204,10 +2250,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     }
 
     function resetRouteButtonState() {
-      const btnText = document.getElementById('btnGoWithRouteText');
-      if (btnText) btnText.textContent = '🚗 IR CON RUTA (CÓMO LLEGAR)';
-      const btn = document.getElementById('btnGoWithRoute');
-      if (btn) btn.onclick = () => triggerGoWithRoute();
+      if (!isNavigatingMode) {
+        const dockLbl = document.getElementById('lblStartRouteDock');
+        if (dockLbl) dockLbl.textContent = 'Iniciar RUTA';
+      }
       const infoBox = document.getElementById('routeInfoBox');
       if (infoBox) infoBox.classList.add('hidden');
     }
@@ -2215,8 +2261,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     function closeRouteCard() {
       const card = document.getElementById('routeCard');
       if (card) card.classList.add('hidden');
-      clearActiveRoute();
-      if (clickedLocationLayer) clickedLocationLayer.clearLayers();
+      if (!isNavigatingMode) {
+        clearActiveRoute();
+        if (clickedLocationLayer) clickedLocationLayer.clearLayers();
+      }
       if (selectedLotId && !isEditorOpen) {
         selectedLotId = null;
         renderAllProjectsAndLots();
@@ -2224,17 +2272,150 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       }
     }
 
-    async function triggerGoWithRoute() {
+    function haversineMeters(lat1, lng1, lat2, lng2) {
+      const R = 6371000;
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function formatDistanceMeters(meters) {
+      if (!isFinite(meters) || meters < 0) return '--';
+      if (meters < 1000) return `${Math.max(10, Math.round(meters / 10) * 10)} m`;
+      return `${(meters / 1000).toFixed(1)} km`;
+    }
+
+    function formatEtaClock(secondsRemaining) {
+      const eta = new Date(Date.now() + Math.max(0, secondsRemaining) * 1000);
+      return eta.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+
+    function formatOsrmManeuver(step) {
+      if (!step || !step.maneuver) return 'Continúa por la ruta';
+      const { type, modifier } = step.maneuver;
+      const street = step.name ? ` hacia ${step.name}` : '';
+      const modMap = {
+        'uturn': 'Haz un giro en U',
+        'sharp right': 'Gira cerrado a la derecha',
+        'right': 'Gira a la derecha',
+        'slight right': 'Mantente levemente a la derecha',
+        'straight': 'Continúa recto',
+        'slight left': 'Mantente levemente a la izquierda',
+        'left': 'Gira a la izquierda',
+        'sharp left': 'Gira cerrado a la izquierda'
+      };
+      if (type === 'arrive') return 'Llegarás a tu destino';
+      if (type === 'depart') return `${modMap[modifier] || 'Inicia el recorrido'}${street}`;
+      if (type === 'roundabout' || type === 'rotary') {
+        const exitTxt = step.maneuver.exit ? ` (salida ${step.maneuver.exit})` : '';
+        return `En la rotonda, toma la salida${exitTxt}${street}`;
+      }
+      if (type === 'fork') return `${modMap[modifier] || 'Toma el desvío'}${street}`;
+      if (type === 'merge') return `Incorpórate${street}`;
+      return `${modMap[modifier] || 'Continúa'}${street}`;
+    }
+
+    function getManeuverArrowSvg(modifier, type) {
+      if (type === 'arrive') {
+        return `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>`;
+      }
+      if (modifier === 'right' || modifier === 'sharp right') {
+        return `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M9 19v-7a3 3 0 0 1 3-3h7"/><path d="m15 5 4 4-4 4"/></svg>`;
+      }
+      if (modifier === 'left' || modifier === 'sharp left') {
+        return `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M15 19v-7a3 3 0 0 0-3-3H5"/><path d="m9 5-4 4 4 4"/></svg>`;
+      }
+      if (modifier === 'slight right') {
+        return `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M8 19V12l8-7"/><path d="M11 5h5v5"/></svg>`;
+      }
+      if (modifier === 'slight left') {
+        return `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M16 19V12L8 5"/><path d="M13 5H8v5"/></svg>`;
+      }
+      if (modifier === 'uturn') {
+        return `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M9 19V9a4 4 0 0 1 8 0v6"/><path d="m13 11 4 4 4-4"/></svg>`;
+      }
+      return `<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 19V5M5 12l7-7 7 7"/></svg>`;
+    }
+
+    function speakNavInstruction(text) {
+      if (!navVoiceEnabled || !text || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'es-PE';
+        utter.rate = 1.05;
+        window.speechSynthesis.speak(utter);
+      } catch (e) {}
+    }
+
+    function toggleNavVoice() {
+      navVoiceEnabled = !navVoiceEnabled;
+      const icon = document.getElementById('navHudVoiceIcon');
+      if (icon) icon.textContent = navVoiceEnabled ? '🔊' : '🔇';
+      if (navVoiceEnabled) {
+        const inst = document.getElementById('navHudInstruction');
+        if (inst) speakNavInstruction(inst.textContent);
+        showToast('🔊 Guía por voz activada.');
+      } else {
+        try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+        showToast('🔇 Guía por voz silenciada.');
+      }
+    }
+
+    function setStartRouteDockActiveUI(active) {
+      const btn = document.getElementById('btnStartRouteDock');
+      const lbl = document.getElementById('lblStartRouteDock');
+      if (!btn || !lbl) return;
+      if (active) {
+        btn.className = 'dock-btn bg-gradient-to-r from-rose-500 to-red-500 hover:from-rose-400 hover:to-red-400 text-white font-extrabold shadow-lg shadow-rose-500/30 border border-rose-300/60';
+        lbl.textContent = 'Detener RUTA';
+      } else {
+        btn.className = 'dock-btn bg-gradient-to-r from-sky-400 via-teal-400 to-emerald-400 hover:from-sky-300 hover:to-emerald-300 text-slate-950 font-extrabold shadow-lg shadow-sky-500/25 border border-sky-300/60';
+        lbl.textContent = 'Iniciar RUTA';
+      }
+    }
+
+    function handleStartRouteDock() {
+      if (isNavigatingMode) {
+        stopGoogleMapsNavigation(true);
+        return;
+      }
+      if (isEditorOpen) {
+        toggleEditor();
+      }
+      if (!currentDestinationCoords) {
+        if (currentProject && isFinite(Number(currentProject.lat)) && isFinite(Number(currentProject.lng))) {
+          currentDestinationCoords = {
+            lat: Number(currentProject.lat),
+            lng: Number(currentProject.lng),
+            label: currentProject.nombre || 'Proyecto Activo',
+            projName: currentProject.nombre || 'Proyecto',
+            lotCode: 'Proyecto',
+            area: null,
+            price: null,
+            status: 'Proyecto'
+          };
+          showToast(`📍 Destino fijado: ${currentDestinationCoords.label}`);
+        } else {
+          showToast('Haz clic en un lote o lugar específico del mapa para iniciar la ruta.');
+          return;
+        }
+      }
+      startGoogleMapsStyleNavigation();
+    }
+
+    async function startGoogleMapsStyleNavigation() {
       if (!currentDestinationCoords) return;
       const { lat, lng, label } = currentDestinationCoords;
 
-      const btnText = document.getElementById('btnGoWithRouteText');
-      const prevText = btnText ? btnText.textContent : '🚗 IR CON RUTA (CÓMO LLEGAR)';
-      if (btnText) btnText.textContent = '⏳ Obteniendo GPS...';
-      showToast('Obteniendo tu ubicación GPS para trazar la mejor ruta...');
+      const dockLbl = document.getElementById('lblStartRouteDock');
+      if (dockLbl) dockLbl.textContent = 'Buscando GPS...';
+      showToast('Iniciando navegador GPS estilo Google Maps...');
 
       if (!navigator.geolocation) {
-        fallbackToGoogleMaps(lat, lng, prevText);
+        fallbackToGoogleMaps(lat, lng);
         return;
       }
 
@@ -2242,104 +2423,301 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         async (pos) => {
           const userLat = pos.coords.latitude;
           const userLng = pos.coords.longitude;
-          if (btnText) btnText.textContent = '⏳ Trazando ruta en carretera...';
-          showToast('Calculando ruta óptima en carretera...');
+          const heading = isFinite(pos.coords.heading) ? pos.coords.heading : 0;
+          if (dockLbl) dockLbl.textContent = 'Calculando...';
 
           try {
-            const url = `https://router.project-osrm.org/route/v1/driving/${userLng},${userLat};${lng},${lat}?overview=full&geometries=geojson`;
+            const url = `https://router.project-osrm.org/route/v1/driving/${userLng},${userLat};${lng},${lat}?overview=full&geometries=geojson&steps=true`;
             const res = await fetch(url);
             const data = await res.json();
 
             if (data.code === 'Ok' && data.routes && data.routes.length > 0) {
               const route = data.routes[0];
               const distKm = (route.distance / 1000).toFixed(1);
-              const durMin = Math.round(route.duration / 60);
+              const durMin = Math.max(1, Math.round(route.duration / 60));
 
-              drawRouteOnMap(route.geometry, [userLat, userLng], [lat, lng], label, distKm, durMin);
+              navTotalDistanceMeters = route.distance;
+              navTotalDurationSec = route.duration;
+              navLastOriginCoords = { lat: userLat, lng: userLng };
+              navSteps = (route.legs && route.legs[0] && Array.isArray(route.legs[0].steps)) ? route.legs[0].steps : [];
+              navCurrentStepIndex = 0;
+              navLastSpokenStep = -1;
 
+              drawRouteOnMap(route.geometry, [userLat, userLng], [lat, lng], label, distKm, durMin, heading);
+
+              // Actualizar indicadores de ruta y activar HUD estilo Google Maps
               const infoBox = document.getElementById('routeInfoBox');
               const distText = document.getElementById('routeDistanceText');
               if (infoBox) infoBox.classList.remove('hidden');
               if (distText) distText.textContent = `Ruta: ${distKm} km (~${durMin} min en auto)`;
 
-              if (btnText) btnText.textContent = '🧭 NAVEGAR EN GOOGLE MAPS';
-              const btn = document.getElementById('btnGoWithRoute');
-              if (btn) {
-                btn.onclick = () => {
-                  window.open(`https://www.google.com/maps/dir/?api=1&origin=${userLat},${userLng}&destination=${lat},${lng}`, '_blank', 'noopener,noreferrer');
-                };
-              }
-              showToast(`✅ Ruta trazada: ${distKm} km (~${durMin} min). Puedes iniciar navegación.`);
+              activateNavigationHud(userLat, userLng, lat, lng, label, route.distance, route.duration);
+              startLivePositionWatcher(lat, lng, label);
+              showToast(`🧭 Navegación iniciada: ${distKm} km (~${durMin} min).`);
             } else {
-              fallbackToGoogleMaps(lat, lng, prevText);
+              fallbackToGoogleMaps(lat, lng);
             }
           } catch (err) {
             console.warn('Error al consultar OSRM:', err);
-            fallbackToGoogleMaps(lat, lng, prevText);
+            fallbackToGoogleMaps(lat, lng);
           }
         },
         (err) => {
           console.warn('Error geolocalización:', err);
-          fallbackToGoogleMaps(lat, lng, prevText);
+          fallbackToGoogleMaps(lat, lng);
         },
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+        { enableHighAccuracy: true, timeout: 9000, maximumAge: 15000 }
       );
     }
 
-    function fallbackToGoogleMaps(lat, lng, prevText) {
-      const btnText = document.getElementById('btnGoWithRouteText');
-      if (btnText) btnText.textContent = prevText;
-      showToast('Abriendo ruta directamente en Google Maps...');
-      window.open(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`, '_blank', 'noopener,noreferrer');
+    function activateNavigationHud(userLat, userLng, destLat, destLng, destLabel, totalDistMeters, totalDurSec) {
+      isNavigatingMode = true;
+      navFollowCamera = true;
+      setStartRouteDockActiveUI(true);
+
+      // Ocultar tarjeta previa y controles superiores para despejar la vista de navegación
+      const card = document.getElementById('routeCard');
+      if (card) card.classList.add('hidden');
+      const topFilters = document.getElementById('topFiltersBar');
+      if (topFilters) topFilters.classList.add('hidden');
+      const projWrap = document.getElementById('projectsDropdownWrap');
+      if (projWrap) projWrap.classList.add('hidden');
+
+      const hud = document.getElementById('googleNavHud');
+      const gmapsLink = document.getElementById('navHudGmapsLink');
+      const destEl = document.getElementById('navHudDestLabel');
+      if (destEl) destEl.textContent = `Hacia: ${destLabel || 'Destino'}`;
+      if (gmapsLink) {
+        gmapsLink.href = `https://www.google.com/maps/dir/?api=1&origin=${userLat},${userLng}&destination=${destLat},${destLng}&travelmode=driving&dir_action=navigate`;
+      }
+
+      updateNavigationHudDisplay(userLat, userLng, totalDistMeters, totalDurSec);
+      if (hud) hud.classList.remove('hidden');
+
+      // Enfocar en modo navegador sobre la ubicación del usuario (zoom estilo Google Maps)
+      if (map2d) {
+        isProgrammaticMove = true;
+        map2d.flyTo([userLat, userLng], 17, { animate: true, duration: 1.0 });
+        setTimeout(() => { isProgrammaticMove = false; }, 1050);
+      }
     }
 
-    function drawRouteOnMap(geometry, userLatLng, destLatLng, destLabel, distKm, durMin) {
+    function updateNavigationHudDisplay(userLat, userLng, fallbackDistMeters, fallbackDurSec) {
+      const iconEl = document.getElementById('navHudIcon');
+      const stepDistEl = document.getElementById('navHudStepDist');
+      const instEl = document.getElementById('navHudInstruction');
+      const metaEl = document.getElementById('navHudMeta');
+
+      if (navSteps.length > 0) {
+        // Avanzar al paso más cercano si el usuario ya superó la maniobra actual
+        while (navCurrentStepIndex < navSteps.length - 1) {
+          const curStep = navSteps[navCurrentStepIndex];
+          const nextStep = navSteps[navCurrentStepIndex + 1];
+          if (curStep.maneuver && curStep.maneuver.location && nextStep.maneuver && nextStep.maneuver.location) {
+            const [mLng, mLat] = nextStep.maneuver.location;
+            const distToNext = haversineMeters(userLat, userLng, mLat, mLng);
+            if (distToNext < 25) {
+              navCurrentStepIndex++;
+              continue;
+            }
+          }
+          break;
+        }
+
+        const displayIdx = (navSteps.length > 1 && navCurrentStepIndex === 0 && navSteps[0].distance < 30) ? 1 : navCurrentStepIndex;
+        const step = navSteps[displayIdx] || navSteps[navCurrentStepIndex];
+        let stepDist = step.distance || 0;
+        if (step.maneuver && step.maneuver.location) {
+          const [sLng, sLat] = step.maneuver.location;
+          const d = haversineMeters(userLat, userLng, sLat, sLng);
+          if (displayIdx > 0) stepDist = d;
+        }
+
+        const instruction = formatOsrmManeuver(step);
+        if (iconEl) iconEl.innerHTML = getManeuverArrowSvg(step.maneuver?.modifier, step.maneuver?.type);
+        if (stepDistEl) stepDistEl.textContent = formatDistanceMeters(stepDist);
+        if (instEl) instEl.textContent = instruction;
+
+        if (navVoiceEnabled && navLastSpokenStep !== displayIdx) {
+          navLastSpokenStep = displayIdx;
+          speakNavInstruction(`${formatDistanceMeters(stepDist)}, ${instruction}`);
+        }
+      } else {
+        if (stepDistEl) stepDistEl.textContent = formatDistanceMeters(fallbackDistMeters);
+        if (instEl) instEl.textContent = 'Sigue la ruta marcada en azul hacia tu destino';
+      }
+
+      const remDist = typeof fallbackDistMeters === 'number' ? fallbackDistMeters : navTotalDistanceMeters;
+      const remDur = typeof fallbackDurSec === 'number' ? fallbackDurSec : navTotalDurationSec;
+      const minTxt = Math.max(1, Math.round(remDur / 60));
+      const kmTxt = (remDist / 1000).toFixed(1);
+      const etaTxt = formatEtaClock(remDur);
+      if (metaEl) metaEl.textContent = `${minTxt} min · ${kmTxt} km · Llegada ${etaTxt}`;
+    }
+
+    function startLivePositionWatcher(destLat, destLng, destLabel) {
+      if (navWatchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(navWatchId);
+        navWatchId = null;
+      }
+      if (!navigator.geolocation) return;
+
+      navWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          if (!isNavigatingMode) return;
+          const uLat = pos.coords.latitude;
+          const uLng = pos.coords.longitude;
+          const uHead = isFinite(pos.coords.heading) ? pos.coords.heading : 0;
+
+          if (navUserMarker) {
+            navUserMarker.setLatLng([uLat, uLng]);
+            const arrowEl = navUserMarker.getElement()?.querySelector('.nav-puck-arrow');
+            if (arrowEl && isFinite(pos.coords.heading)) {
+              arrowEl.style.transform = `rotate(${uHead}deg)`;
+            }
+          }
+
+          const gmapsLink = document.getElementById('navHudGmapsLink');
+          if (gmapsLink) {
+            gmapsLink.href = `https://www.google.com/maps/dir/?api=1&origin=${uLat},${uLng}&destination=${destLat},${destLng}&travelmode=driving&dir_action=navigate`;
+          }
+
+          const distToDest = haversineMeters(uLat, uLng, destLat, destLng);
+          if (distToDest <= 35) {
+            const instEl = document.getElementById('navHudInstruction');
+            const stepDistEl = document.getElementById('navHudStepDist');
+            const iconEl = document.getElementById('navHudIcon');
+            if (stepDistEl) stepDistEl.textContent = '0 m';
+            if (instEl) instEl.textContent = `🏁 ¡Has llegado a ${destLabel || 'tu destino'}!`;
+            if (iconEl) iconEl.innerHTML = getManeuverArrowSvg('', 'arrive');
+            speakNavInstruction('Has llegado a tu destino.');
+            return;
+          }
+
+          // Estimar tiempo restante proporcional si avanza hacia el destino
+          const origDist = navLastOriginCoords ? haversineMeters(navLastOriginCoords.lat, navLastOriginCoords.lng, destLat, destLng) : distToDest;
+          const ratio = origDist > 50 ? Math.min(1.2, Math.max(0.05, distToDest / origDist)) : 1;
+          const estRemMeters = navTotalDistanceMeters * ratio;
+          const estRemSec = navTotalDurationSec * ratio;
+
+          updateNavigationHudDisplay(uLat, uLng, estRemMeters, estRemSec);
+
+          if (navFollowCamera && map2d) {
+            isProgrammaticMove = true;
+            map2d.panTo([uLat, uLng], { animate: true, duration: 0.5 });
+            setTimeout(() => { isProgrammaticMove = false; }, 520);
+          }
+        },
+        (err) => {
+          console.warn('WatchPosition warning:', err);
+        },
+        { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+      );
+    }
+
+    function recenterNavigationCamera() {
+      navFollowCamera = true;
+      const recenterBtn = document.getElementById('btnNavRecenter');
+      if (recenterBtn) {
+        recenterBtn.classList.remove('ring-2', 'ring-sky-400', 'animate-pulse');
+      }
+      if (map2d && navUserMarker) {
+        isProgrammaticMove = true;
+        map2d.flyTo(navUserMarker.getLatLng(), 17, { animate: true, duration: 0.7 });
+        setTimeout(() => { isProgrammaticMove = false; }, 750);
+      }
+    }
+
+    function fitEntireActiveRoute() {
+      navFollowCamera = false;
+      if (map2d && navRouteMainLine && navUserMarker && currentDestinationCoords) {
+        try {
+          const bounds = L.latLngBounds([
+            navUserMarker.getLatLng(),
+            [currentDestinationCoords.lat, currentDestinationCoords.lng]
+          ]).extend(navRouteMainLine.getBounds());
+          isProgrammaticMove = true;
+          map2d.fitBounds(bounds.pad(0.18), { animate: true, duration: 0.8 });
+          setTimeout(() => { isProgrammaticMove = false; }, 850);
+        } catch (e) {}
+      }
+    }
+
+    function stopGoogleMapsNavigation(clearRoute = true) {
+      isNavigatingMode = false;
+      if (navWatchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(navWatchId);
+        navWatchId = null;
+      }
+      try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+
+      const hud = document.getElementById('googleNavHud');
+      if (hud) hud.classList.add('hidden');
+
+      const topFilters = document.getElementById('topFiltersBar');
+      if (topFilters) topFilters.classList.remove('hidden');
+      if (!isEditorOpen) {
+        const projWrap = document.getElementById('projectsDropdownWrap');
+        if (projWrap) projWrap.classList.remove('hidden');
+      }
+
+      setStartRouteDockActiveUI(false);
+
+      if (clearRoute) {
+        clearActiveRoute();
+        showToast('Navegación finalizada.');
+      }
+    }
+
+    function fallbackToGoogleMaps(lat, lng) {
+      setStartRouteDockActiveUI(false);
+      showToast('Iniciando navegación directamente en Google Maps...');
+      window.open(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving&dir_action=navigate`, '_blank', 'noopener,noreferrer');
+    }
+
+    function drawRouteOnMap(geometry, userLatLng, destLatLng, destLabel, distKm, durMin, heading = 0) {
       if (!map2d) return;
       if (!activeRouteLayer) {
         activeRouteLayer = L.layerGroup().addTo(map2d);
       }
       activeRouteLayer.clearLayers();
 
-      // Línea de resplandor exterior
+      // Línea de contorno azul oscuro estilo Google Maps Navigator
       L.geoJSON(geometry, {
         style: {
-          color: '#0284c7',
-          weight: 7,
-          opacity: 0.65,
+          color: '#1e40af',
+          weight: 9,
+          opacity: 0.85,
           lineCap: 'round',
           lineJoin: 'round'
         }
       }).addTo(activeRouteLayer);
 
-      // Línea principal cyan vibrante
-      const mainLine = L.geoJSON(geometry, {
+      // Línea principal azul brillante estilo Google Maps
+      navRouteMainLine = L.geoJSON(geometry, {
         style: {
           color: '#38bdf8',
-          weight: 4.2,
-          opacity: 0.95,
-          dashArray: '8, 6',
+          weight: 5,
+          opacity: 0.98,
           lineCap: 'round',
           lineJoin: 'round'
         }
       }).addTo(activeRouteLayer);
 
-      // Marcador de inicio (Tu ubicación GPS)
+      // Marcador GPS de navegación direccional (Puck azul estilo Google Maps)
       const userIcon = L.divIcon({
         className: 'route-user-marker',
         html: `
-          <div class="relative flex flex-col items-center -translate-x-1/2 -translate-y-full pointer-events-none">
-            <span class="absolute -top-1 w-7 h-7 rounded-full bg-blue-500/40 animate-ping"></span>
-            <div class="px-2 py-0.5 rounded-full bg-blue-600 text-white font-extrabold text-[9.5px] shadow-lg whitespace-nowrap mb-0.5">
-              Tu ubicación
-            </div>
-            <div class="w-6 h-6 rounded-full bg-blue-500 border-2 border-white shadow-xl flex items-center justify-center">
-              <div class="w-2.5 h-2.5 rounded-full bg-white"></div>
+          <div class="relative flex flex-col items-center -translate-x-1/2 -translate-y-1/2 pointer-events-none">
+            <span class="absolute w-10 h-10 rounded-full bg-sky-400/35 animate-ping"></span>
+            <div class="nav-puck-arrow w-8 h-8 rounded-full bg-blue-600 border-[2.5px] border-white shadow-2xl flex items-center justify-center transition-transform duration-300" style="transform: rotate(${heading || 0}deg);">
+              <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 19 21 12 17 5 21 12 2"/></svg>
             </div>
           </div>
         `,
         iconSize: [0, 0]
       });
-      L.marker(userLatLng, { icon: userIcon, interactive: false, zIndexOffset: 850 }).addTo(activeRouteLayer);
+      navUserMarker = L.marker(userLatLng, { icon: userIcon, interactive: false, zIndexOffset: 920 }).addTo(activeRouteLayer);
 
       // Marcador de destino
       const destIcon = L.divIcon({
@@ -2347,7 +2725,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         html: `
           <div class="relative flex flex-col items-center -translate-x-1/2 -translate-y-full pointer-events-none">
             <div class="px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black text-[10px] shadow-lg whitespace-nowrap mb-0.5">
-              ${escapeHtml(destLabel || 'Destino')} (${distKm} km)
+              ${escapeHtml(destLabel || 'Destino')} (${distKm} km · ${durMin} min)
             </div>
             <div class="w-7 h-7 rounded-full bg-emerald-500 border-2 border-white shadow-xl flex items-center justify-center text-white">
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
@@ -2357,18 +2735,18 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         iconSize: [0, 0]
       });
       L.marker(destLatLng, { icon: destIcon, interactive: false, zIndexOffset: 900 }).addTo(activeRouteLayer);
-
-      // Encuadrar el mapa para mostrar toda la ruta
-      try {
-        const bounds = L.latLngBounds([userLatLng, destLatLng]).extend(mainLine.getBounds());
-        map2d.fitBounds(bounds.pad(0.2), { animate: true, duration: 1.0 });
-      } catch (e) {}
     }
 
     function clearActiveRoute() {
+      if (isNavigatingMode) {
+        stopGoogleMapsNavigation(false);
+      }
       if (activeRouteLayer && map2d) {
         activeRouteLayer.clearLayers();
       }
+      navUserMarker = null;
+      navRouteMainLine = null;
+      navSteps = [];
       const infoBox = document.getElementById('routeInfoBox');
       if (infoBox) infoBox.classList.add('hidden');
       resetRouteButtonState();
@@ -2708,6 +3086,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       if (!found) return;
       currentProject = found;
       selectedLotId = null;
+      if (isNavigatingMode) stopGoogleMapsNavigation(true);
       closeRouteCard();
       expandedProjectIds.clear();
       expandedProjectIds.add(found.id);
@@ -2936,6 +3315,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       const projWrap = document.getElementById('projectsDropdownWrap');
 
       if (isEditorOpen) {
+        if (isNavigatingMode) stopGoogleMapsNavigation(true);
         stopAutoPilot();
         toggleProjectsDropdown(false);
         drawer.classList.remove('hidden');
