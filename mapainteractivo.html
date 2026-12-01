@@ -396,6 +396,26 @@
       user-select: text;
       -webkit-user-select: text;
     }
+
+    /* Pin interactivo para localización de puntos y ruta */
+    .clicked-location-pin {
+      background: transparent !important;
+      border: none !important;
+    }
+    @keyframes routePulsePing {
+      0% { transform: scale(0.6); opacity: 0.95; }
+      100% { transform: scale(2.6); opacity: 0; }
+    }
+    .route-pulse-ping {
+      animation: routePulsePing 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+    }
+    .route-card-slide-up {
+      animation: routeCardSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes routeCardSlideUp {
+      from { transform: translate(-50%, 16px); opacity: 0; }
+      to { transform: translate(-50%, 0); opacity: 1; }
+    }
   </style>
 </head>
 <body>
@@ -526,6 +546,59 @@
     <button onclick="handleZoomOut()" class="p-2 rounded-xl text-slate-200 hover:bg-white/10 transition" title="Alejar">
       <svg class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
     </button>
+  </div>
+
+  <!-- 5B. TARJETA FLOTANTE DE LOCALIZACIÓN Y RUTA (AL DAR CLIC EN UN POLÍGONO O LUGAR DEL MAPA) -->
+  <div id="routeCard" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-[600] w-[92vw] max-w-[440px] glass-panel rounded-2xl p-3.5 shadow-2xl border border-sky-400/40 backdrop-blur-xl route-card-slide-up">
+    <div class="flex items-start justify-between gap-2.5">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div id="routeCardIconWrap" class="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500/25 to-emerald-500/25 border border-sky-400/40 flex items-center justify-center shrink-0 shadow-inner">
+          <svg id="routeCardIcon" class="w-4 h-4 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h3 id="routeCardTitle" class="text-xs font-black text-white truncate max-w-[220px] sm:max-w-[260px]">Lote 1 · Proyecto Fortunato</h3>
+            <span id="routeCardBadge" class="text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">Disponible</span>
+          </div>
+          <p id="routeCardSubtitle" class="text-[10.5px] text-slate-300 truncate mt-0.5">200 m² · S/. 28,000</p>
+        </div>
+      </div>
+      <button onclick="closeRouteCard()" type="button" class="w-7 h-7 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white flex items-center justify-center transition shrink-0 cursor-pointer" title="Cerrar">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+      </button>
+    </div>
+
+    <!-- Indicador de Ruta / Distancia activa (si se trazó en el mapa) -->
+    <div id="routeInfoBox" class="hidden mt-2.5 p-2 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-between gap-2 text-[11px] text-sky-200">
+      <div class="flex items-center gap-1.5 min-w-0 truncate">
+        <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse shrink-0"></span>
+        <span id="routeDistanceText" class="font-bold truncate">Distancia: -- km (~-- min en auto)</span>
+      </div>
+      <button onclick="clearActiveRoute()" type="button" class="text-[10px] text-rose-300 hover:text-rose-200 underline font-bold shrink-0 cursor-pointer">Quitar ruta</button>
+    </div>
+
+    <!-- Botones de Acción -->
+    <div class="grid grid-cols-2 gap-2 mt-3">
+      <!-- Botón Principal: IR CON RUTA (Trazar en el mapa + Navegación) -->
+      <button onclick="triggerGoWithRoute()" id="btnGoWithRoute" type="button" class="col-span-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-sky-500 via-emerald-400 to-teal-400 hover:from-sky-400 hover:to-emerald-300 text-slate-950 font-black text-xs shadow-lg shadow-sky-500/25 flex items-center justify-center gap-2 transition active:scale-98 cursor-pointer">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="3 11 22 2 13 21 11 13 3 11"></polygon></svg>
+        <span id="btnGoWithRouteText">🚗 IR CON RUTA (CÓMO LLEGAR)</span>
+      </button>
+
+      <!-- Botón Google Maps Directo -->
+      <a id="btnGoogleMapsNav" href="#" target="_blank" rel="noopener noreferrer" class="py-2 px-2.5 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-white/15 text-slate-200 hover:text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
+        <svg class="w-3.5 h-3.5 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+        <span>Google Maps</span>
+      </a>
+
+      <!-- Botón Waze Directo -->
+      <a id="btnWazeNav" href="#" target="_blank" rel="noopener noreferrer" class="py-2 px-2.5 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-white/15 text-slate-200 hover:text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
+        <svg class="w-3.5 h-3.5 text-cyan-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><path d="M8 12h8"></path><path d="M12 8v8"></path></svg>
+        <span>Waze</span>
+      </a>
+    </div>
   </div>
 
   <!-- BANNER DE DIBUJO ACTIVO (CUANDO SE CREA UN POLÍGONO) -->
@@ -1122,6 +1195,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     let draftPolyline = null;
     let draftMarkers = [];
 
+    // Sistema de localización de puntos y ruta ("IR con ruta")
+    let clickedLocationLayer = null;
+    let activeRouteLayer = null;
+    let currentDestinationCoords = null; // { lat, lng, label, projName, lotCode, area, price, status }
+
     // Distritos precargados de la región Cusco (SOLO nombres de distrito, sin POIs)
     const BASE_DISTRICTS = [
       { name: 'HUAYPO', lat: -13.4045, lng: -72.1292 },
@@ -1489,6 +1567,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         customTextsLayerGroup = L.layerGroup().addTo(map2d);
         editorHandlesGroup = L.layerGroup().addTo(map2d);
         drawDraftLayerGroup = L.layerGroup().addTo(map2d);
+        clickedLocationLayer = L.layerGroup().addTo(map2d);
+        activeRouteLayer = L.layerGroup().addTo(map2d);
 
         // Pausar Piloto Automático y cerrar dropdown en interacción del usuario
         map2d.on('dragstart zoomstart', () => {
@@ -1514,7 +1594,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           }
         });
 
-        // Clic en el mapa vacío (cerrar dropdown, deseleccionar lote o añadir vértice en modo dibujo)
+        // Clic en el mapa (cerrar dropdown, añadir vértice o localizar punto específico con ruta)
         map2d.on('click', (e) => {
           if (isProjectsDropdownOpen) {
             toggleProjectsDropdown(false);
@@ -1523,10 +1603,17 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             addDrawVertex(e.latlng);
             return;
           }
+          if (isDrawingCustomLine) {
+            addCustomLineDraftPoint(e.latlng);
+            return;
+          }
           if (selectedLotId) {
             selectedLotId = null;
             renderAllProjectsAndLots();
             syncLotDataForm();
+          }
+          if (!isEditorOpen) {
+            openRouteCardForMapLocation(e.latlng);
           }
         });
 
@@ -1772,6 +1859,9 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               switchProject(proj.id, false);
             }
             toggleLotSelection(lot.id);
+            if (!isEditorOpen) {
+              openRouteCardForLot(lot, proj, centroid);
+            }
           });
 
           polygonsLayerGroup.addLayer(poly);
@@ -1980,6 +2070,311 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     }
 
     // =========================================================================
+    // 5C. SISTEMA DE LOCALIZACIÓN Y NAVEGACIÓN "IR CON RUTA"
+    // =========================================================================
+    function openRouteCardForLot(lot, proj, centroid) {
+      if (!lot || !centroid) return;
+      currentDestinationCoords = {
+        lat: centroid.lat,
+        lng: centroid.lng,
+        label: `${proj ? proj.nombre : 'Proyecto'} - ${lot.code || 'Lote'}`,
+        projName: proj ? proj.nombre : 'Proyecto',
+        lotCode: lot.code || 'Lote',
+        area: lot.area,
+        price: lot.price,
+        status: lot.status
+      };
+
+      if (clickedLocationLayer) clickedLocationLayer.clearLayers();
+
+      const card = document.getElementById('routeCard');
+      const title = document.getElementById('routeCardTitle');
+      const badge = document.getElementById('routeCardBadge');
+      const subtitle = document.getElementById('routeCardSubtitle');
+      const gmaps = document.getElementById('btnGoogleMapsNav');
+      const waze = document.getElementById('btnWazeNav');
+      const iconWrap = document.getElementById('routeCardIconWrap');
+
+      if (title) title.textContent = `${lot.code || 'Lote'} · ${proj ? proj.nombre : 'Propiedad'}`;
+      if (subtitle) {
+        const areaTxt = Math.round(Number(lot.area || 0));
+        const priceTxt = Number(lot.price || 0).toLocaleString('en-US');
+        subtitle.textContent = `${areaTxt} m² · S/. ${priceTxt}`;
+      }
+
+      if (badge) {
+        const st = String(lot.status || 'Disponible').trim();
+        badge.textContent = st;
+        if (st.toLowerCase() === 'vendido') {
+          badge.className = 'text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-400/40';
+        } else if (st.toLowerCase() === 'reservado') {
+          badge.className = 'text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40';
+        } else {
+          badge.className = 'text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40';
+        }
+      }
+
+      if (iconWrap) {
+        iconWrap.innerHTML = `
+          <svg class="w-4 h-4 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+            <polyline points="2 17 12 22 22 17"></polyline>
+            <polyline points="2 12 12 17 22 12"></polyline>
+          </svg>
+        `;
+      }
+
+      if (gmaps) gmaps.href = `https://www.google.com/maps/dir/?api=1&destination=${centroid.lat},${centroid.lng}`;
+      if (waze) waze.href = `https://waze.com/ul?ll=${centroid.lat},${centroid.lng}&navigate=yes`;
+
+      resetRouteButtonState();
+
+      if (card) {
+        card.classList.remove('hidden');
+      }
+    }
+
+    function openRouteCardForMapLocation(latlng) {
+      if (!latlng || typeof latlng.lat !== 'number') return;
+      currentDestinationCoords = {
+        lat: latlng.lat,
+        lng: latlng.lng,
+        label: 'Punto Seleccionado',
+        projName: 'Ubicación en el mapa',
+        lotCode: 'Punto',
+        area: null,
+        price: null,
+        status: 'GPS'
+      };
+
+      // Colocar pin interactivo con radar en el mapa
+      if (clickedLocationLayer) {
+        clickedLocationLayer.clearLayers();
+        const pinHtml = `
+          <div class="relative flex flex-col items-center -translate-x-1/2 -translate-y-full pointer-events-none">
+            <span class="absolute -top-1 w-8 h-8 rounded-full bg-sky-400/35 route-pulse-ping"></span>
+            <div class="px-2 py-0.5 rounded-full bg-slate-900/95 border border-sky-400/50 text-white font-extrabold text-[10px] shadow-2xl whitespace-nowrap mb-1">
+              📍 Punto Seleccionado
+            </div>
+            <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-sky-500 to-emerald-400 border-2 border-white shadow-xl flex items-center justify-center text-slate-950 font-black">
+              <svg class="w-4 h-4 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="3 11 22 2 13 21 11 13 3 11"></polygon></svg>
+            </div>
+            <div class="w-2.5 h-2.5 -mt-1.5 bg-emerald-400 rotate-45 border-r-2 border-b-2 border-white shadow-sm"></div>
+          </div>
+        `;
+        const marker = L.marker(latlng, {
+          icon: L.divIcon({ className: 'clicked-location-pin', html: pinHtml, iconSize: [0, 0] }),
+          zIndexOffset: 950
+        });
+        clickedLocationLayer.addLayer(marker);
+      }
+
+      const card = document.getElementById('routeCard');
+      const title = document.getElementById('routeCardTitle');
+      const badge = document.getElementById('routeCardBadge');
+      const subtitle = document.getElementById('routeCardSubtitle');
+      const gmaps = document.getElementById('btnGoogleMapsNav');
+      const waze = document.getElementById('btnWazeNav');
+      const iconWrap = document.getElementById('routeCardIconWrap');
+
+      if (title) title.textContent = '📍 Punto Seleccionado en el Mapa';
+      if (subtitle) subtitle.textContent = `Coordenadas: ${latlng.lat.toFixed(6)}, ${latlng.lng.toFixed(6)}`;
+      if (badge) {
+        badge.textContent = 'GPS';
+        badge.className = 'text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/40';
+      }
+
+      if (iconWrap) {
+        iconWrap.innerHTML = `
+          <svg class="w-4 h-4 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"></path>
+            <circle cx="12" cy="10" r="3"></circle>
+          </svg>
+        `;
+      }
+
+      if (gmaps) gmaps.href = `https://www.google.com/maps/dir/?api=1&destination=${latlng.lat},${latlng.lng}`;
+      if (waze) waze.href = `https://waze.com/ul?ll=${latlng.lat},${latlng.lng}&navigate=yes`;
+
+      resetRouteButtonState();
+
+      if (card) {
+        card.classList.remove('hidden');
+      }
+    }
+
+    function resetRouteButtonState() {
+      const btnText = document.getElementById('btnGoWithRouteText');
+      if (btnText) btnText.textContent = '🚗 IR CON RUTA (CÓMO LLEGAR)';
+      const btn = document.getElementById('btnGoWithRoute');
+      if (btn) btn.onclick = () => triggerGoWithRoute();
+      const infoBox = document.getElementById('routeInfoBox');
+      if (infoBox) infoBox.classList.add('hidden');
+    }
+
+    function closeRouteCard() {
+      const card = document.getElementById('routeCard');
+      if (card) card.classList.add('hidden');
+      clearActiveRoute();
+      if (clickedLocationLayer) clickedLocationLayer.clearLayers();
+      if (selectedLotId && !isEditorOpen) {
+        selectedLotId = null;
+        renderAllProjectsAndLots();
+        syncLotDataForm();
+      }
+    }
+
+    async function triggerGoWithRoute() {
+      if (!currentDestinationCoords) return;
+      const { lat, lng, label } = currentDestinationCoords;
+
+      const btnText = document.getElementById('btnGoWithRouteText');
+      const prevText = btnText ? btnText.textContent : '🚗 IR CON RUTA (CÓMO LLEGAR)';
+      if (btnText) btnText.textContent = '⏳ Obteniendo GPS...';
+      showToast('Obteniendo tu ubicación GPS para trazar la mejor ruta...');
+
+      if (!navigator.geolocation) {
+        fallbackToGoogleMaps(lat, lng, prevText);
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const userLat = pos.coords.latitude;
+          const userLng = pos.coords.longitude;
+          if (btnText) btnText.textContent = '⏳ Trazando ruta en carretera...';
+          showToast('Calculando ruta óptima en carretera...');
+
+          try {
+            const url = `https://router.project-osrm.org/route/v1/driving/${userLng},${userLat};${lng},${lat}?overview=full&geometries=geojson`;
+            const res = await fetch(url);
+            const data = await res.json();
+
+            if (data.code === 'Ok' && data.routes && data.routes.length > 0) {
+              const route = data.routes[0];
+              const distKm = (route.distance / 1000).toFixed(1);
+              const durMin = Math.round(route.duration / 60);
+
+              drawRouteOnMap(route.geometry, [userLat, userLng], [lat, lng], label, distKm, durMin);
+
+              const infoBox = document.getElementById('routeInfoBox');
+              const distText = document.getElementById('routeDistanceText');
+              if (infoBox) infoBox.classList.remove('hidden');
+              if (distText) distText.textContent = `Ruta: ${distKm} km (~${durMin} min en auto)`;
+
+              if (btnText) btnText.textContent = '🧭 NAVEGAR EN GOOGLE MAPS';
+              const btn = document.getElementById('btnGoWithRoute');
+              if (btn) {
+                btn.onclick = () => {
+                  window.open(`https://www.google.com/maps/dir/?api=1&origin=${userLat},${userLng}&destination=${lat},${lng}`, '_blank', 'noopener,noreferrer');
+                };
+              }
+              showToast(`✅ Ruta trazada: ${distKm} km (~${durMin} min). Puedes iniciar navegación.`);
+            } else {
+              fallbackToGoogleMaps(lat, lng, prevText);
+            }
+          } catch (err) {
+            console.warn('Error al consultar OSRM:', err);
+            fallbackToGoogleMaps(lat, lng, prevText);
+          }
+        },
+        (err) => {
+          console.warn('Error geolocalización:', err);
+          fallbackToGoogleMaps(lat, lng, prevText);
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+      );
+    }
+
+    function fallbackToGoogleMaps(lat, lng, prevText) {
+      const btnText = document.getElementById('btnGoWithRouteText');
+      if (btnText) btnText.textContent = prevText;
+      showToast('Abriendo ruta directamente en Google Maps...');
+      window.open(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`, '_blank', 'noopener,noreferrer');
+    }
+
+    function drawRouteOnMap(geometry, userLatLng, destLatLng, destLabel, distKm, durMin) {
+      if (!map2d) return;
+      if (!activeRouteLayer) {
+        activeRouteLayer = L.layerGroup().addTo(map2d);
+      }
+      activeRouteLayer.clearLayers();
+
+      // Línea de resplandor exterior
+      L.geoJSON(geometry, {
+        style: {
+          color: '#0284c7',
+          weight: 7,
+          opacity: 0.65,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }
+      }).addTo(activeRouteLayer);
+
+      // Línea principal cyan vibrante
+      const mainLine = L.geoJSON(geometry, {
+        style: {
+          color: '#38bdf8',
+          weight: 4.2,
+          opacity: 0.95,
+          dashArray: '8, 6',
+          lineCap: 'round',
+          lineJoin: 'round'
+        }
+      }).addTo(activeRouteLayer);
+
+      // Marcador de inicio (Tu ubicación GPS)
+      const userIcon = L.divIcon({
+        className: 'route-user-marker',
+        html: `
+          <div class="relative flex flex-col items-center -translate-x-1/2 -translate-y-full pointer-events-none">
+            <span class="absolute -top-1 w-7 h-7 rounded-full bg-blue-500/40 animate-ping"></span>
+            <div class="px-2 py-0.5 rounded-full bg-blue-600 text-white font-extrabold text-[9.5px] shadow-lg whitespace-nowrap mb-0.5">
+              Tu ubicación
+            </div>
+            <div class="w-6 h-6 rounded-full bg-blue-500 border-2 border-white shadow-xl flex items-center justify-center">
+              <div class="w-2.5 h-2.5 rounded-full bg-white"></div>
+            </div>
+          </div>
+        `,
+        iconSize: [0, 0]
+      });
+      L.marker(userLatLng, { icon: userIcon, interactive: false, zIndexOffset: 850 }).addTo(activeRouteLayer);
+
+      // Marcador de destino
+      const destIcon = L.divIcon({
+        className: 'route-dest-marker',
+        html: `
+          <div class="relative flex flex-col items-center -translate-x-1/2 -translate-y-full pointer-events-none">
+            <div class="px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black text-[10px] shadow-lg whitespace-nowrap mb-0.5">
+              ${escapeHtml(destLabel || 'Destino')} (${distKm} km)
+            </div>
+            <div class="w-7 h-7 rounded-full bg-emerald-500 border-2 border-white shadow-xl flex items-center justify-center text-white">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+            </div>
+          </div>
+        `,
+        iconSize: [0, 0]
+      });
+      L.marker(destLatLng, { icon: destIcon, interactive: false, zIndexOffset: 900 }).addTo(activeRouteLayer);
+
+      // Encuadrar el mapa para mostrar toda la ruta
+      try {
+        const bounds = L.latLngBounds([userLatLng, destLatLng]).extend(mainLine.getBounds());
+        map2d.fitBounds(bounds.pad(0.2), { animate: true, duration: 1.0 });
+      } catch (e) {}
+    }
+
+    function clearActiveRoute() {
+      if (activeRouteLayer && map2d) {
+        activeRouteLayer.clearLayers();
+      }
+      const infoBox = document.getElementById('routeInfoBox');
+      if (infoBox) infoBox.classList.add('hidden');
+      resetRouteButtonState();
+    }
+
+    // =========================================================================
     // 5B. LISTA DESPLEGABLE IZQUIERDA DE CADA PROYECTO
     // =========================================================================
     function toggleProjectsDropdown(forceState) {
@@ -2048,6 +2443,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         isProgrammaticMove = true;
         map2d.flyTo([centroid.lat, centroid.lng], 20, { duration: 0.75 });
         setTimeout(() => { isProgrammaticMove = false; }, 820);
+      }
+
+      if (!isEditorOpen) {
+        openRouteCardForLot(lot, proj, centroid);
       }
     }
 
@@ -2309,6 +2708,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       if (!found) return;
       currentProject = found;
       selectedLotId = null;
+      closeRouteCard();
       expandedProjectIds.clear();
       expandedProjectIds.add(found.id);
       syncProjectFormUI();
@@ -6254,6 +6654,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         const areaTxt = Math.round(Number(lot.area || 0));
         const priceTxt = Number(lot.price || 0).toLocaleString('en-US');
         msg = `Hola, QUIERO ESTA PROPIEDAD: ${projName} - ${lot.code || 'Lote'} (${areaTxt} m², Precio: S/.${priceTxt}, Estado: ${lot.status || 'Disponible'}).`;
+      } else if (currentDestinationCoords && currentDestinationCoords.lat) {
+        msg = `Hola, deseo consultar por la ubicación seleccionada: ${currentDestinationCoords.label || projName} (GPS: ${currentDestinationCoords.lat.toFixed(6)}, ${currentDestinationCoords.lng.toFixed(6)}).`;
       } else if (currentProject) {
         msg = `Hola, QUIERO ESTA PROPIEDAD: ${projName} (Ubicación GPS: ${Number(currentProject.lat).toFixed(6)}, ${Number(currentProject.lng).toFixed(6)}).`;
       } else {
