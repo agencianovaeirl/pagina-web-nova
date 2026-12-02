@@ -814,6 +814,7 @@ CREATE TABLE IF NOT EXISTS public.nova_propiedades (
     image TEXT NOT NULL,
     image2 TEXT,
     image3 TEXT,
+    foto4 TEXT,
     feat1_icon TEXT DEFAULT 'verified',
     feat1_text TEXT DEFAULT 'Título SUNARP',
     feat2_icon TEXT DEFAULT 'bolt',
@@ -830,12 +831,26 @@ CREATE TABLE IF NOT EXISTS public.nova_propiedades (
     lot_data_json TEXT,
     lotes JSONB,
     calco_config JSONB,
+    custom_lines JSONB DEFAULT '[]'::jsonb,
+    custom_texts JSONB DEFAULT '[]'::jsonb,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
 -- AGREGAR COLUMNAS FALTANTES SI LA TABLA YA EXISTÍA PREVIAMENTE
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS nombre TEXT;
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS location_key TEXT DEFAULT 'cusco';
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS type TEXT DEFAULT 'terreno';
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS price_num NUMERIC DEFAULT 0;
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS image2 TEXT;
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS image3 TEXT;
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS foto4 TEXT;
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS feat1_icon TEXT DEFAULT 'verified';
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS feat1_text TEXT DEFAULT 'Título SUNARP';
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS feat2_icon TEXT DEFAULT 'bolt';
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS feat2_text TEXT DEFAULT 'Servicios Listos';
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS detailed_desc TEXT;
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS map_zoom INTEGER DEFAULT 13;
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS ubicacion_gps TEXT;
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS lat NUMERIC;
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS lng NUMERIC;
@@ -848,6 +863,8 @@ ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS plano_url TEXT;
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS lot_data_json TEXT;
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS lotes JSONB;
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS calco_config JSONB;
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS custom_lines JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS custom_texts JSONB DEFAULT '[]'::jsonb;
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();
 
 -- HABILITAR RLS Y PERMITIR LECTURA Y ESCRITURA PÚBLICA / ANON
@@ -2036,7 +2053,7 @@ CREATE POLICY "Escritura publica nova_propiedades" ON public.nova_propiedades FO
             const feat2Icon = String(row.feat2_icon || row.feat2Icon || 'bolt');
             const feat2Text = String(row.feat2_text || row.feat2Text || row.servicios || 'Servicios Listos');
 
-            const detailedDesc = String(row.detailed_desc || row.detailedDesc || row.descripcion || row.detalle || 'Predio con asesoría legal integral y saneamiento físico garantizado por Agencia NOVA.');
+            const detailedDesc = String(row.detailed_desc || row.detailedDesc || row.descripcion || row.detalle || 'Predio con asesoría legal integral y saneamiento físico garantizado por Agencia NOVA.').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
 
             let coords = String(row.coords || row.ubicacion_gps || row.coordenadas || row.lat_lng || row.latlng || '').trim();
             if (!coords && row.lat != null && row.lng != null) {
@@ -2052,6 +2069,7 @@ CREATE POLICY "Escritura publica nova_propiedades" ON public.nova_propiedades FO
             let unpackedLotes = null;
             let unpackedCalco = null;
             let unpackedPlano = '';
+            let unpackedFoto4 = '';
             const novaMatch = String(row.detailed_desc || '').match(/<!--NOVA_DATA:([\s\S]*?)-->/);
             if (novaMatch) {
                 try {
@@ -2059,12 +2077,14 @@ CREATE POLICY "Escritura publica nova_propiedades" ON public.nova_propiedades FO
                     if (extra.lotes) unpackedLotes = extra.lotes;
                     if (extra.calco) unpackedCalco = extra.calco;
                     if (extra.plano_url) unpackedPlano = extra.plano_url;
+                    if (extra.foto4) unpackedFoto4 = extra.foto4;
                 } catch(e) {
                     try {
                         const extra = JSON.parse(novaMatch[1]);
                         if (extra.lotes) unpackedLotes = extra.lotes;
                         if (extra.calco) unpackedCalco = extra.calco;
                         if (extra.plano_url) unpackedPlano = extra.plano_url;
+                        if (extra.foto4) unpackedFoto4 = extra.foto4;
                     } catch(e2) {}
                 }
             }
@@ -2100,6 +2120,7 @@ CREATE POLICY "Escritura publica nova_propiedades" ON public.nova_propiedades FO
                 image,
                 image2,
                 image3,
+                foto4: resolveSupabaseImageUrl(row.foto4 || unpackedFoto4 || '', ''),
                 feat1Icon,
                 feat1Text,
                 feat2Icon,
@@ -2280,7 +2301,8 @@ CREATE POLICY "Escritura publica nova_propiedades" ON public.nova_propiedades FO
                     const extraObj = {
                         lotes: parsedLotes,
                         calco: prop.calcoConfig || null,
-                        plano_url: prop.lotizacionImg || null
+                        plano_url: prop.lotizacionImg || null,
+                        foto4: prop.foto4 || null
                     };
                     extraEncoded = btoa(unescape(encodeURIComponent(JSON.stringify(extraObj))));
                 } catch(e) {}
@@ -2302,6 +2324,7 @@ CREATE POLICY "Escritura publica nova_propiedades" ON public.nova_propiedades FO
                     image: prop.image,
                     image2: prop.image2 || null,
                     image3: prop.image3 || null,
+                    foto4: prop.foto4 || null,
                     feat1_icon: prop.feat1Icon || 'verified',
                     feat1_text: prop.feat1Text || 'Título SUNARP',
                     feat2_icon: prop.feat2Icon || 'bolt',
@@ -2320,41 +2343,28 @@ CREATE POLICY "Escritura publica nova_propiedades" ON public.nova_propiedades FO
                     lotes: Array.isArray(parsedLotes) ? parsedLotes : null
                 };
 
-                let res = await fetch(endpoint, {
-                    method: 'POST',
-                    headers: getSupabaseHeaders({
-                        'Prefer': 'resolution=merge-duplicates'
-                    }),
-                    body: JSON.stringify(payload)
-                });
-
-                // Fallback automático si la tabla remota no tiene aún las columnas nuevas añadidas
-                if (!res.ok) {
+                // Upsert adaptativo por columna faltante para no fallar si faltan columnas en nova_propiedades
+                const adaptivePayload = { ...payload };
+                let res = null;
+                for (let attempt = 0; attempt < 25; attempt++) {
+                    res = await fetch(endpoint, {
+                        method: 'POST',
+                        headers: getSupabaseHeaders({
+                            'Prefer': 'resolution=merge-duplicates'
+                        }),
+                        body: JSON.stringify(adaptivePayload)
+                    });
+                    if (res.ok) break;
                     const errTxt = await res.text();
                     console.warn('[Supabase Upsert Aviso]', res.status, errTxt);
-                    if (errTxt.includes('is_lotizacion') || errTxt.includes('lot_') || errTxt.includes('nombre') || errTxt.includes('ubicacion_gps') || errTxt.includes('plano_url') || errTxt.includes('lotes') || errTxt.includes('column')) {
-                        const fallbackPayload = { ...payload };
-                        delete fallbackPayload.nombre;
-                        delete fallbackPayload.ubicacion_gps;
-                        delete fallbackPayload.lat;
-                        delete fallbackPayload.lng;
-                        delete fallbackPayload.plano_url;
-                        delete fallbackPayload.lotes;
-                        delete fallbackPayload.is_lotizacion;
-                        delete fallbackPayload.lot_project_name;
-                        delete fallbackPayload.lot_area_matriz;
-                        delete fallbackPayload.lot_carretera;
-                        delete fallbackPayload.lotizacion_img;
-                        delete fallbackPayload.lot_data_json;
-
-                        res = await fetch(endpoint, {
-                            method: 'POST',
-                            headers: getSupabaseHeaders({
-                                'Prefer': 'resolution=merge-duplicates'
-                            }),
-                            body: JSON.stringify(fallbackPayload)
-                        });
+                    const m1 = errTxt.match(/column\s+(?:[a-zA-Z0-9_]+\.)?"?([a-zA-Z0-9_]+)"?\s+does not exist/i);
+                    const m2 = errTxt.match(/Could not find the '([a-zA-Z0-9_]+)' column/i);
+                    const missingCol = (m1 && m1[1]) || (m2 && m2[1]);
+                    if (missingCol && Object.prototype.hasOwnProperty.call(adaptivePayload, missingCol)) {
+                        delete adaptivePayload[missingCol];
+                        continue;
                     }
+                    break;
                 }
 
                 if (res.ok) {

@@ -947,7 +947,7 @@
             </div>
             <div>
               <label class="block text-[9.5px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Ubicación / Ciudad Visible *</label>
-              <input id="ep_location" type="text" required placeholder="Ej. Quillabamba" class="w-full bg-[#081810] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]" />
+              <input id="ep_location" type="text" required oninput="autoLinkLocationKeyFromInput(this.value)" placeholder="Ej. Quillabamba" class="w-full bg-[#081810] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]" />
             </div>
           </div>
 
@@ -1005,7 +1005,7 @@
           <div class="grid grid-cols-3 gap-2">
             <div>
               <label class="block text-[9px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Precio Texto (USD) *</label>
-              <input id="ep_price" type="text" required placeholder="82,500 soles" class="w-full bg-[#081810] border border-white/20 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]" />
+              <input id="ep_price" type="text" required oninput="autoLinkPriceNumFromText(this.value)" placeholder="82,500 soles" class="w-full bg-[#081810] border border-white/20 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]" />
             </div>
             <div>
               <label class="block text-[9px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Precio Numérico ($) *</label>
@@ -1091,8 +1091,25 @@
 
           <!-- Descripción de la Propiedad (Sin Coordenadas GPS según indicación) -->
           <div>
-            <label class="block text-[9.5px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Descripción de la Propiedad *</label>
-            <textarea id="ep_detailed_desc" rows="3" required placeholder="Detalles de zonificación, estado legal, accesos, clima y servicios..." class="w-full bg-[#081810] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]"></textarea>
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <label class="block text-[9.5px] font-bold uppercase tracking-wider text-[#d4af37]">Descripción de la Propiedad *</label>
+              <button type="button" onclick="fillSuggestedTab4Description()" class="text-[9.5px] font-bold text-emerald-300 hover:text-emerald-200 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 px-2 py-0.5 rounded-lg transition cursor-pointer">
+                ✨ Sugerir
+              </button>
+            </div>
+            <textarea id="ep_detailed_desc" rows="3" placeholder="Detalles de zonificación, estado legal, accesos, clima y servicios..." class="w-full bg-[#081810] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]"></textarea>
+          </div>
+
+          <!-- Aviso inteligente si faltan columnas en Supabase (ej. detailed_desc, foto4) -->
+          <div id="ep_missing_cols_alert" class="hidden p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/45 space-y-2 text-[10.5px] text-amber-100">
+            <div class="font-extrabold text-amber-300 flex items-center gap-1.5">
+              <span>⚠️ Faltan columnas en Supabase (<code id="ep_missing_cols_list" class="text-white">detailed_desc, foto4</code>)</span>
+            </div>
+            <p class="text-[10px] text-slate-300 leading-snug">Tus datos se guardaron localmente y los campos compatibles en Supabase. Para habilitar esas columnas en <strong>nova_propiedades</strong>, ejecuta el SQL en Supabase:</p>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button type="button" onclick="copySqlScript()" class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] transition cursor-pointer">📋 Copiar SQL Completo</button>
+              <a href="https://supabase.com/dashboard/project/zrtfayhgoeoqwakbuakn/sql/new" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-sky-300 font-bold text-[10px] transition">Abrir SQL Editor ↗</a>
+            </div>
           </div>
 
           <!-- Botones Guardar / Cancelar -->
@@ -1297,6 +1314,7 @@ CREATE TABLE IF NOT EXISTS public.nova_propiedades (
   image TEXT,
   image2 TEXT,
   image3 TEXT,
+  foto4 TEXT,
   feat1_icon TEXT DEFAULT 'verified',
   feat1_text TEXT DEFAULT 'Título SUNARP',
   feat2_icon TEXT DEFAULT 'bolt',
@@ -1334,6 +1352,7 @@ ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS area TEXT;
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS image TEXT;
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS image2 TEXT;
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS image3 TEXT;
+ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS foto4 TEXT;
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS feat1_icon TEXT DEFAULT 'verified';
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS feat1_text TEXT DEFAULT 'Título SUNARP';
 ALTER TABLE public.nova_propiedades ADD COLUMN IF NOT EXISTS feat2_icon TEXT DEFAULT 'bolt';
@@ -3585,6 +3604,152 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       syncPropEditTabUI();
     }
 
+    const CATALOG_STORAGE_KEY = 'nova_properties_catalog';
+
+    function inferLocationKey(locationText, currentKey = '') {
+      const txt = String(locationText || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const rules = [
+        ['quillabamba', 'quillabamba'],
+        ['convencion', 'la-convencion'],
+        ['urubamba', 'urubamba'],
+        ['valle sagrado', 'urubamba'],
+        ['chinchero', 'maras'],
+        ['huaypo', 'maras'],
+        ['maras', 'maras'],
+        ['anta', 'anta'],
+        ['poroy', 'poroy'],
+        ['wanchaq', 'wanchaq'],
+        ['santiago', 'santiago'],
+        ['san sebastian', 'san-sebastian'],
+        ['san jeronimo', 'san-jeronimo'],
+        ['saylla', 'saylla'],
+        ['ccorcca', 'ccorcca'],
+        ['calca', 'calca'],
+        ['andahuaylillas', 'quispicanchi'],
+        ['quispicanchi', 'quispicanchi'],
+        ['acomayo', 'acomayo'],
+        ['canas', 'canas'],
+        ['canchis', 'canchis'],
+        ['sicuani', 'canchis'],
+        ['chumbivilcas', 'chumbivilcas'],
+        ['espinar', 'espinar'],
+        ['paruro', 'paruro'],
+        ['paucartambo', 'paucartambo'],
+        ['apurimac', 'apurimac'],
+        ['abancay', 'apurimac'],
+        ['madre de dios', 'madre-de-dios'],
+        ['puerto maldonado', 'madre-de-dios'],
+        ['oxapampa', 'oxapampa'],
+        ['cieneguilla', 'cieneguilla'],
+        ['lunahuana', 'lunahuana'],
+        ['pozuzo', 'pozuzo'],
+        ['huaylas', 'huaylas'],
+        ['huaraz', 'huaylas'],
+        ['cusco', 'cusco']
+      ];
+      for (const [needle, key] of rules) {
+        if (txt.includes(needle)) return key;
+      }
+      return String(currentKey || 'cusco').trim().toLowerCase().replace(/\s+/g, '-') || 'cusco';
+    }
+
+    function parsePriceNumberFromText(priceText) {
+      const cleaned = String(priceText || '').replace(/[^0-9.,]/g, '').replace(/,/g, '');
+      const val = parseFloat(cleaned);
+      return isFinite(val) ? val : 0;
+    }
+
+    function buildIntuitiveDescription(proj) {
+      if (!proj) return 'Propiedad georreferenciada con asesoría legal integral garantizada por Agencia NOVA.';
+      const title = proj.nombre || proj.title || 'Propiedad';
+      const loc = proj.location || 'Cusco, Perú';
+      const areaTxt = proj.area ? ` de ${proj.area}` : '';
+      const f1 = proj.feat1Text || 'Título SUNARP';
+      const f2 = proj.feat2Text || 'Servicios Listos';
+      const lotsCount = Array.isArray(proj.lotes) ? proj.lotes.length : 0;
+      const lotsTxt = lotsCount > 0 ? ` Cuenta con ${lotsCount} lote(s) mapeados en nuestro plano satelital interactivo.` : '';
+      return `${title} ubicada en ${loc}${areaTxt}. Documentación: ${f1}. Características destacadas: ${f2}.${lotsTxt} Asesoría legal y acompañamiento garantizado por Agencia NOVA.`;
+    }
+
+    function getCatalogExtrasMap() {
+      const map = new Map();
+      try {
+        const raw = localStorage.getItem(CATALOG_STORAGE_KEY);
+        if (!raw) return map;
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          arr.forEach(item => {
+            if (item && item.id) map.set(String(item.id), item);
+          });
+        }
+      } catch (e) {}
+      return map;
+    }
+
+    function syncProjectToCatalogStorage(proj) {
+      if (!proj || !proj.id) return;
+      try {
+        const raw = localStorage.getItem(CATALOG_STORAGE_KEY);
+        const arr = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(arr)) return;
+        const idx = arr.findIndex(x => x && String(x.id) === String(proj.id));
+        const cleanDesc = String(proj.detailedDesc || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
+        const coordsStr = `${Number(proj.lat || DEFAULT_LAT).toFixed(6)},${Number(proj.lng || DEFAULT_LNG).toFixed(6)}`;
+        if (idx !== -1) {
+          arr[idx] = {
+            ...arr[idx],
+            title: proj.nombre || proj.title || arr[idx].title,
+            location: proj.location || arr[idx].location,
+            locationKey: proj.locationKey || arr[idx].locationKey,
+            type: proj.type || arr[idx].type,
+            price: proj.price || arr[idx].price,
+            priceNum: proj.priceNum ?? arr[idx].priceNum,
+            area: proj.area || arr[idx].area,
+            image: proj.image || arr[idx].image,
+            image2: proj.image2 || '',
+            image3: proj.image3 || '',
+            foto4: proj.foto4 || arr[idx].foto4 || '',
+            feat1Text: proj.feat1Text || arr[idx].feat1Text,
+            feat2Text: proj.feat2Text || arr[idx].feat2Text,
+            detailedDesc: cleanDesc || arr[idx].detailedDesc || '',
+            coords: coordsStr
+          };
+          localStorage.setItem(CATALOG_STORAGE_KEY, JSON.stringify(arr));
+        }
+      } catch (e) {}
+    }
+
+    function autoLinkLocationKeyFromInput(val) {
+      const inferred = inferLocationKey(val, '');
+      const sel = document.getElementById('ep_location_key');
+      if (sel && inferred) {
+        sel.value = inferred;
+      }
+    }
+
+    function autoLinkPriceNumFromText(val) {
+      const parsed = parsePriceNumberFromText(val);
+      const numEl = document.getElementById('ep_price_num');
+      if (numEl && parsed > 0) {
+        numEl.value = parsed;
+      }
+    }
+
+    function fillSuggestedTab4Description() {
+      const el = document.getElementById('ep_detailed_desc');
+      if (!el || !currentProject) return;
+      const previewProj = {
+        ...currentProject,
+        nombre: document.getElementById('ep_title')?.value.trim() || currentProject.nombre,
+        location: document.getElementById('ep_location')?.value.trim() || currentProject.location,
+        area: document.getElementById('ep_area')?.value.trim() || currentProject.area,
+        feat1Text: document.getElementById('ep_feat1')?.value || currentProject.feat1Text,
+        feat2Text: document.getElementById('ep_feat2')?.value.trim() || currentProject.feat2Text
+      };
+      el.value = buildIntuitiveDescription(previewProj);
+      showToast('✨ Descripción sugerida cargada. Puedes editarla y guardar.');
+    }
+
     function syncPropEditTabUI() {
       if (!currentProject) return;
       const setVal = (id, val) => {
@@ -3596,7 +3761,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
       const locKeySel = document.getElementById('ep_location_key');
       if (locKeySel) {
-        const rawLk = String(currentProject.locationKey || 'cusco').trim().toLowerCase().replace(/\s+/g, '-');
+        const rawLk = inferLocationKey(currentProject.location, currentProject.locationKey || 'cusco');
         locKeySel.value = rawLk;
         if (!locKeySel.value) locKeySel.value = 'cusco';
       }
@@ -3608,8 +3773,9 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         if (!typeSel.value) typeSel.value = 'terreno';
       }
 
+      const parsedPNum = Number(currentProject.priceNum || 0) || parsePriceNumberFromText(currentProject.price);
       setVal('ep_price', currentProject.price || '');
-      setVal('ep_price_num', currentProject.priceNum ?? 0);
+      setVal('ep_price_num', parsedPNum);
       setVal('ep_area', currentProject.area || '');
       setVal('ep_image', currentProject.image || '');
       setVal('ep_image2', currentProject.image2 || '');
@@ -3702,7 +3868,15 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       const foto4 = resolvePropMediaUrl(getVal('ep_image4_plano'), '');
       const feat1Text = getVal('ep_feat1') || 'Título SUNARP';
       const feat2Text = getVal('ep_feat2') || 'Servicios Listos';
-      const detailedDesc = getVal('ep_detailed_desc');
+      const rawDescInput = getVal('ep_detailed_desc');
+      const detailedDesc = rawDescInput || buildIntuitiveDescription({
+        nombre: title,
+        location,
+        area,
+        feat1Text,
+        feat2Text,
+        lotes: currentProject.lotes
+      });
 
       currentProject.nombre = title;
       currentProject.title = title;
@@ -3710,7 +3884,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       currentProject.locationKey = locationKey;
       currentProject.type = type;
       currentProject.price = price;
-      currentProject.priceNum = priceNum;
+      currentProject.priceNum = priceNum || parsePriceNumberFromText(price);
       currentProject.area = area;
       currentProject.image = image;
       currentProject.image2 = image2;
@@ -3723,6 +3897,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
       saveProjectsLocal();
       syncProjectFormUI();
+      syncProjectToCatalogStorage(currentProject);
       renderAllProjectsAndLots();
       renderProjectsSidebar();
       updateHudCounters();
@@ -3767,7 +3942,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       if (feat2El) feat2El.textContent = targetProj.feat2Text || 'Servicios Listos';
       if (descEl) {
         const cleanDesc = String(targetProj.detailedDesc || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
-        descEl.textContent = cleanDesc || 'Propiedad georreferenciada con asesoría legal integral garantizada por Agencia NOVA.';
+        descEl.textContent = cleanDesc || buildIntuitiveDescription(targetProj);
       }
 
       detCarouselImages = [
@@ -3836,7 +4011,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       const proj = (pid && projects.find(p => p.id === pid)) || currentProject;
       if (!proj) return;
 
-      const rawUrl = proj.foto4 || proj.plano_ver_url || proj.plano_url || '';
+      const rawUrl = proj.foto4 || proj.plano_ver_url || ((proj.plano_url && proj.plano_url !== proj.image) ? proj.plano_url : '');
       const resolvedUrl = resolvePropMediaUrl(rawUrl, '');
       if (!resolvedUrl) {
         showToast('⚠️ Esta propiedad aún no tiene plano cargado en Foto 4 (Ver Plano).');
@@ -6436,7 +6611,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         showToast('Guardando en Supabase...');
         const rows = projects.map(p => {
           const coordsStr = `${Number(p.lat).toFixed(6)}, ${Number(p.lng).toFixed(6)}`;
-          const cleanDesc = String(p.detailedDesc || 'Propiedad georreferenciada con lotización interactiva y asesoría legal garantizada por Agencia NOVA.')
+          const cleanDesc = String(p.detailedDesc || buildIntuitiveDescription(p))
             .replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '')
             .trim();
           const metadataPayload = {
@@ -6454,14 +6629,15 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             title: p.nombre || p.title || 'Proyecto Inmobiliario',
             nombre: p.nombre || p.title || 'Proyecto Inmobiliario',
             location: p.location || 'Laguna Huaypo, Cusco',
-            location_key: p.locationKey || 'maras',
+            location_key: inferLocationKey(p.location, p.locationKey || 'maras'),
             type: p.type || 'terreno',
             price: p.price || (p.lotes && p.lotes.length ? `S/ ${p.lotes[0].price || 25000}` : 'A consultar'),
-            price_num: Number(p.priceNum || (p.lotes && p.lotes.length ? Number(p.lotes[0].price || 25000) : 0)) || 0,
+            price_num: Number(p.priceNum || parsePriceNumberFromText(p.price) || (p.lotes && p.lotes.length ? Number(p.lotes[0].price || 25000) : 0)) || 0,
             area: p.area || '1,000 m²',
             image: resolvePropMediaUrl(p.image || p.plano_url || DEFAULT_PLAN_URL),
             image2: resolvePropMediaUrl(p.image2 || '', '') || null,
             image3: resolvePropMediaUrl(p.image3 || '', '') || null,
+            foto4: resolvePropMediaUrl(p.foto4 || '', '') || null,
             feat1_icon: 'verified',
             feat1_text: p.feat1Text || 'Título SUNARP',
             feat2_icon: 'bolt',
@@ -6487,45 +6663,52 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           };
         });
 
-        // 1. Intento principal con esquema completo
-        let res = await client.from('nova_propiedades').upsert(rows, { onConflict: 'id' });
-        let error = res.error;
+        // Upsert adaptativo: si faltan columnas en nova_propiedades, las detecta y guarda los campos existentes sin fallar
+        let payloadRows = rows.map(r => ({ ...r }));
+        const missingColsFound = [];
+        let error = null;
 
-        // 2. Fallback automático de tolerancia si la tabla remota no tiene aún las columnas agregadas
-        if (error && (error.message.includes('column') || error.code === '42703' || error.message.includes('does not exist'))) {
-          console.warn('[Supabase Upsert Aviso]: Ajustando a columnas base compatibles...', error.message);
-          const baseRows = rows.map(r => ({
-            id: r.id,
-            title: r.title,
-            location: r.location,
-            location_key: r.location_key,
-            type: r.type,
-            price: r.price,
-            price_num: r.price_num,
-            area: r.area,
-            image: r.image,
-            image2: r.image2,
-            image3: r.image3,
-            feat1_icon: r.feat1_icon,
-            feat1_text: r.feat1_text,
-            feat2_icon: r.feat2_icon,
-            feat2_text: r.feat2_text,
-            coords: r.coords,
-            map_zoom: r.map_zoom,
-            detailed_desc: r.detailed_desc
-          }));
-          const fallbackRes = await client.from('nova_propiedades').upsert(baseRows, { onConflict: 'id' });
-          error = fallbackRes.error;
+        for (let attempt = 0; attempt < 25; attempt++) {
+          const res = await client.from('nova_propiedades').upsert(payloadRows, { onConflict: 'id' });
+          error = res.error;
+          if (!error) break;
+
+          const errMsg = String(error.message || '');
+          const m1 = errMsg.match(/column\s+(?:[a-zA-Z0-9_]+\.)?"?([a-zA-Z0-9_]+)"?\s+does not exist/i);
+          const m2 = errMsg.match(/Could not find the '([a-zA-Z0-9_]+)' column/i);
+          const missingCol = (m1 && m1[1]) || (m2 && m2[1]);
+
+          if (missingCol && Object.prototype.hasOwnProperty.call(payloadRows[0] || {}, missingCol)) {
+            missingColsFound.push(missingCol);
+            payloadRows.forEach(r => { delete r[missingCol]; });
+            continue;
+          }
+          break;
         }
 
         if (error) throw error;
+
+        // Mostrar u ocultar alerta si faltan columnas en Supabase (ej. detailed_desc, foto4)
+        const alertEl = document.getElementById('ep_missing_cols_alert');
+        const listEl = document.getElementById('ep_missing_cols_list');
+        if (missingColsFound.length > 0) {
+          console.warn('[Supabase] Columnas faltantes en tabla nova_propiedades:', missingColsFound);
+          if (alertEl) alertEl.classList.remove('hidden');
+          if (listEl) listEl.textContent = missingColsFound.join(', ');
+        } else if (alertEl) {
+          alertEl.classList.add('hidden');
+        }
 
         const badge = document.getElementById('badgeDbState');
         if (badge) {
           badge.textContent = `Supabase OK (${rows.length})`;
           badge.className = 'text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40';
         }
-        showToast(`✅ ${rows.length} proyecto(s) guardados en nova_propiedades.`);
+        if (missingColsFound.length > 0) {
+          showToast(`✅ Guardado en local + Supabase. ⚠️ Ejecuta el SQL para habilitar: ${missingColsFound.slice(0, 3).join(', ')}`);
+        } else {
+          showToast(`✅ ${rows.length} proyecto(s) guardados en nova_propiedades.`);
+        }
         closeSupabaseModal();
       } catch (err) {
         console.error('[Supabase Save Error]', err);
@@ -6557,22 +6740,31 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           return;
         }
 
+        // Preservar campos extendidos locales y cruzar datos del catálogo (terrenos.html) si aún no existen columnas en Supabase
+        const localPrevMap = new Map((projects || []).map(p => [String(p.id), p]));
+        const catalogMap = getCatalogExtrasMap();
+
         const loadedProjects = validData.map((r, idx) => {
           const id = String(r.id || `prop-${idx + 1}`);
-          const nombre = String(r.nombre || r.title || r.titulo || `Propiedad #${idx + 1}`);
-          const location = String(r.location || r.ubicacion || 'Cusco, Perú');
-          const locationKey = String(r.location_key || r.locationKey || 'cusco').toLowerCase();
-          const type = String(r.type || r.tipo || 'terreno').toLowerCase();
-          const price = String(r.price || r.precio || '');
-          const priceNum = Number(r.price_num ?? r.priceNum ?? 0) || 0;
-          const area = String(r.area || r.superficie || '');
-          const image = resolvePropMediaUrl(r.image || r.imagen || '', '');
-          const image2 = resolvePropMediaUrl(r.image2 || r.imagen2 || '', '');
-          const image3 = resolvePropMediaUrl(r.image3 || r.imagen3 || '', '');
-          const feat1Text = String(r.feat1_text || r.feat1Text || 'Título SUNARP');
-          const feat2Text = String(r.feat2_text || r.feat2Text || 'Servicios Listos');
-          const detailedDesc = String(r.detailed_desc || r.detailedDesc || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
-          let foto4 = resolvePropMediaUrl(r.foto4 || r.plano_ver_url || '', '');
+          const localPrev = localPrevMap.get(id) || {};
+          const catItem = catalogMap.get(id) || {};
+
+          const nombre = String(r.nombre || r.title || r.titulo || localPrev.nombre || catItem.title || `Propiedad #${idx + 1}`);
+          const location = String(r.location || r.ubicacion || localPrev.location || catItem.location || 'Cusco, Perú');
+          const rawLk = r.location_key || r.locationKey || localPrev.locationKey || catItem.locationKey || 'cusco';
+          const locationKey = inferLocationKey(location, rawLk);
+          const type = String(r.type || r.tipo || localPrev.type || catItem.type || 'terreno').toLowerCase();
+          const price = String(r.price || r.precio || localPrev.price || catItem.price || '');
+          const priceNum = Number(r.price_num ?? r.priceNum ?? localPrev.priceNum ?? catItem.priceNum ?? 0) || parsePriceNumberFromText(price);
+          const area = String(r.area || r.superficie || localPrev.area || catItem.area || '');
+          const image = resolvePropMediaUrl(r.image || r.imagen || localPrev.image || catItem.image || '', '');
+          const image2 = resolvePropMediaUrl(r.image2 || r.imagen2 || localPrev.image2 || catItem.image2 || '', '');
+          const image3 = resolvePropMediaUrl(r.image3 || r.imagen3 || localPrev.image3 || catItem.image3 || '', '');
+          const feat1Text = String(r.feat1_text || r.feat1Text || localPrev.feat1Text || catItem.feat1Text || 'Título SUNARP');
+          const feat2Text = String(r.feat2_text || r.feat2Text || localPrev.feat2Text || catItem.feat2Text || 'Servicios Listos');
+          const rawRemoteDesc = String(r.detailed_desc || r.detailedDesc || r.descripcion || r.description || r.detalle || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
+          const detailedDesc = rawRemoteDesc || String(localPrev.detailedDesc || catItem.detailedDesc || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
+          let foto4 = resolvePropMediaUrl(r.foto4 || r.plano_ver_url || localPrev.foto4 || catItem.foto4 || '', '');
 
           // Coordenadas con alta precisión
           let lat = Number(r.lat);
@@ -6585,13 +6777,13 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               lng = parts[1];
             }
           }
-          if (!lat || isNaN(lat)) lat = DEFAULT_LAT;
-          if (!lng || isNaN(lng)) lng = DEFAULT_LNG;
+          if (!lat || isNaN(lat)) lat = Number(localPrev.lat) || DEFAULT_LAT;
+          if (!lng || isNaN(lng)) lng = Number(localPrev.lng) || DEFAULT_LNG;
 
-          const plano_url = r.plano_url || r.lotizacion_img || r.image || DEFAULT_PLAN_URL;
+          const plano_url = r.plano_url || r.lotizacion_img || localPrev.plano_url || DEFAULT_PLAN_URL;
 
-          // Configuración de Calco
-          let calco_config = r.calco_config;
+          // Configuración de Calco (preservar local si el remoto no tiene esa columna aún)
+          let calco_config = r.calco_config || localPrev.calco_config;
           if (!calco_config || typeof calco_config !== 'object' || !calco_config.lat) {
             calco_config = {
               lat: lat,
@@ -6603,10 +6795,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             };
           }
 
-          // Lotes, Polígonos, Líneas y Textos
-          let lotes = [];
-          let custom_lines = [];
-          let custom_texts = [];
+          // Lotes, Polígonos, Líneas y Textos (preservar locales si aún no existen columnas en Supabase)
+          let lotes = Array.isArray(localPrev.lotes) && localPrev.lotes.length > 0 ? localPrev.lotes : [];
+          let custom_lines = Array.isArray(localPrev.custom_lines) && localPrev.custom_lines.length > 0 ? localPrev.custom_lines : [];
+          let custom_texts = Array.isArray(localPrev.custom_texts) && localPrev.custom_texts.length > 0 ? localPrev.custom_texts : [];
 
           if (Array.isArray(r.lotes) && r.lotes.length > 0) {
             lotes = r.lotes;
@@ -6622,13 +6814,13 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             try {
               const parsed = typeof r.lot_data_json === 'string' ? JSON.parse(r.lot_data_json) : r.lot_data_json;
               if (Array.isArray(parsed)) {
-                if (!lotes.length) lotes = parsed;
+                if (parsed.length) lotes = parsed;
               } else if (parsed && typeof parsed === 'object') {
-                if (!lotes.length && Array.isArray(parsed.lotes)) lotes = parsed.lotes;
-                if (!custom_lines.length && Array.isArray(parsed.custom_lines)) custom_lines = parsed.custom_lines;
-                if (!custom_texts.length && Array.isArray(parsed.custom_texts)) custom_texts = parsed.custom_texts;
+                if (Array.isArray(parsed.lotes) && parsed.lotes.length) lotes = parsed.lotes;
+                if (Array.isArray(parsed.custom_lines) && parsed.custom_lines.length) custom_lines = parsed.custom_lines;
+                if (Array.isArray(parsed.custom_texts) && parsed.custom_texts.length) custom_texts = parsed.custom_texts;
                 if (parsed.calco_config) calco_config = parsed.calco_config;
-                if (!foto4 && parsed.foto4) foto4 = resolvePropMediaUrl(parsed.foto4, '');
+                if (parsed.foto4) foto4 = resolvePropMediaUrl(parsed.foto4, '');
               }
             } catch (e) {
               console.warn(`[Supabase] Error parseando lot_data_json para ${id}:`, e);
@@ -6649,11 +6841,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                   } catch (e2) {}
                 }
                 if (meta && typeof meta === 'object') {
-                  if (Array.isArray(meta.lotes) && meta.lotes.length && !lotes.length) lotes = meta.lotes;
-                  if (Array.isArray(meta.custom_lines) && meta.custom_lines.length && !custom_lines.length) custom_lines = meta.custom_lines;
-                  if (Array.isArray(meta.custom_texts) && meta.custom_texts.length && !custom_texts.length) custom_texts = meta.custom_texts;
+                  if (Array.isArray(meta.lotes) && meta.lotes.length) lotes = meta.lotes;
+                  if (Array.isArray(meta.custom_lines) && meta.custom_lines.length) custom_lines = meta.custom_lines;
+                  if (Array.isArray(meta.custom_texts) && meta.custom_texts.length) custom_texts = meta.custom_texts;
                   if (meta.calco_config || meta.calco) calco_config = meta.calco_config || meta.calco;
-                  if (!foto4 && meta.foto4) foto4 = resolvePropMediaUrl(meta.foto4, '');
+                  if (meta.foto4) foto4 = resolvePropMediaUrl(meta.foto4, '');
                 }
               }
             } catch (e) {}
