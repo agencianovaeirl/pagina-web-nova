@@ -409,13 +409,6 @@
     .route-pulse-ping {
       animation: routePulsePing 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
     }
-    .route-card-slide-up {
-      animation: routeCardSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    }
-    @keyframes routeCardSlideUp {
-      from { transform: translate(-50%, 16px); opacity: 0; }
-      to { transform: translate(-50%, 0); opacity: 1; }
-    }
   </style>
 </head>
 <body>
@@ -479,11 +472,11 @@
     </button>
     <button onclick="setFilter('Disponible')" id="filterDisp" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/15 transition flex items-center gap-1 whitespace-nowrap">
       <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-      Disponible <span id="cntDisp" class="font-bold">4</span>
+      Dispon <span id="cntDisp" class="font-bold">4</span>
     </button>
     <button onclick="setFilter('Reservado')" id="filterRes" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-amber-300 hover:bg-amber-500/15 transition flex items-center gap-1 whitespace-nowrap">
       <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-      Reservado <span id="cntRes" class="font-bold">2</span>
+      Reserv <span id="cntRes" class="font-bold">2</span>
     </button>
     <button onclick="setFilter('Vendido')" id="filterVend" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-red-300 hover:bg-red-500/15 transition flex items-center gap-1 whitespace-nowrap">
       <span class="w-2 h-2 rounded-full bg-red-400"></span>
@@ -564,53 +557,6 @@
         <button onclick="fitEntireActiveRoute()" type="button" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 font-bold text-[10px] transition cursor-pointer" title="Ver ruta completa">🗺️ Ver ruta</button>
         <a id="navHudGmapsLink" href="#" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-300 font-bold text-[10px] transition" title="Abrir en la app de Google Maps">Google Maps ↗</a>
       </div>
-    </div>
-  </div>
-
-  <!-- 5B. TARJETA FLOTANTE DE LOCALIZACIÓN Y RUTA (AL DAR CLIC EN UN POLÍGONO O LUGAR DEL MAPA) -->
-  <div id="routeCard" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-[600] w-[92vw] max-w-[440px] glass-panel rounded-2xl p-3.5 shadow-2xl border border-sky-400/40 backdrop-blur-xl route-card-slide-up">
-    <div class="flex items-start justify-between gap-2.5">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <div id="routeCardIconWrap" class="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500/25 to-emerald-500/25 border border-sky-400/40 flex items-center justify-center shrink-0 shadow-inner">
-          <svg id="routeCardIcon" class="w-4 h-4 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
-          </svg>
-        </div>
-        <div class="min-w-0">
-          <div class="flex items-center gap-2 flex-wrap">
-            <h3 id="routeCardTitle" class="text-xs font-black text-white truncate max-w-[220px] sm:max-w-[260px]">Lote 1 · Proyecto Fortunato</h3>
-            <span id="routeCardBadge" class="text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">Disponible</span>
-          </div>
-          <p id="routeCardSubtitle" class="text-[10.5px] text-slate-300 truncate mt-0.5">200 m² · S/. 28,000</p>
-        </div>
-      </div>
-      <button onclick="closeRouteCard()" type="button" class="w-7 h-7 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white flex items-center justify-center transition shrink-0 cursor-pointer" title="Cerrar">
-        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-      </button>
-    </div>
-
-    <!-- Indicador de Ruta / Distancia activa (si se trazó en el mapa) -->
-    <div id="routeInfoBox" class="hidden mt-2.5 p-2 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-between gap-2 text-[11px] text-sky-200">
-      <div class="flex items-center gap-1.5 min-w-0 truncate">
-        <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse shrink-0"></span>
-        <span id="routeDistanceText" class="font-bold truncate">Distancia: -- km (~-- min en auto)</span>
-      </div>
-      <button onclick="clearActiveRoute()" type="button" class="text-[10px] text-rose-300 hover:text-rose-200 underline font-bold shrink-0 cursor-pointer">Quitar ruta</button>
-    </div>
-
-    <!-- Botones de Navegación Externa -->
-    <div class="grid grid-cols-2 gap-2 mt-3">
-      <!-- Botón Google Maps Directo (Navegación Turn-by-Turn) -->
-      <a id="btnGoogleMapsNav" href="#" target="_blank" rel="noopener noreferrer" class="py-2 px-2.5 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-white/15 text-slate-200 hover:text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
-        <svg class="w-3.5 h-3.5 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-        <span>Google Maps</span>
-      </a>
-
-      <!-- Botón Waze Directo -->
-      <a id="btnWazeNav" href="#" target="_blank" rel="noopener noreferrer" class="py-2 px-2.5 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-white/15 text-slate-200 hover:text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
-        <svg class="w-3.5 h-3.5 text-cyan-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><path d="M8 12h8"></path><path d="M12 8v8"></path></svg>
-        <span>Waze</span>
-      </a>
     </div>
   </div>
 
@@ -1219,8 +1165,9 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     // Sistema de localización de puntos y navegación estilo Google Maps ("Iniciar RUTA")
     let clickedLocationLayer = null;
     let activeRouteLayer = null;
-    let currentDestinationCoords = null; // { lat, lng, label, projName, lotCode, area, price, status }
+    let currentDestinationCoords = null; // { lat, lng, projId, label, projName, lotCode, area, price, status }
     let isNavigatingMode = false;
+    let navTargetProjectId = null;
     let navWatchId = null;
     let navFollowCamera = true;
     let navVoiceEnabled = false;
@@ -1656,8 +1603,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             renderAllProjectsAndLots();
             syncLotDataForm();
           }
-          if (!isEditorOpen) {
-            openRouteCardForMapLocation(e.latlng);
+          if (!isEditorOpen && !isNavigatingMode) {
+            selectDestinationForMapLocation(e.latlng);
           }
         });
 
@@ -1836,6 +1783,9 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         // Si el proyecto tiene la visualización desactivada, no dibujar ninguno de sus objetos (polígonos, etiquetas ni pin)
         if (!isVisible) return;
 
+        // Al iniciar la ruta ("Iniciar RUTA"), ocultar los demás proyectos
+        if (isNavigatingMode && proj.id !== navTargetProjectId) return;
+
         // 1. Pin flotante del proyecto
         let pinLat = proj.lat || DEFAULT_LAT;
         let pinLng = proj.lng || DEFAULT_LNG;
@@ -1904,7 +1854,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             }
             toggleLotSelection(lot.id);
             if (!isEditorOpen) {
-              openRouteCardForLot(lot, proj, centroid);
+              selectDestinationForLot(lot, proj, centroid);
             }
           });
 
@@ -1950,7 +1900,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       // Renderizar líneas y delimitaciones del proyecto (Multivértice)
       if (customLinesLayerGroup) {
         customLinesLayerGroup.clearLayers();
-        if (currentProject && currentProject.visible !== false) {
+        if (currentProject && currentProject.visible !== false && (!isNavigatingMode || (navTargetProjectId && currentProject.id === navTargetProjectId))) {
           (currentProject?.custom_lines || []).forEach(line => {
             const pts = getLineLatLngPoints(line);
             if (pts.length < 2) return;
@@ -1976,7 +1926,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       // Renderizar textos y rótulos del proyecto
       if (customTextsLayerGroup) {
         customTextsLayerGroup.clearLayers();
-        if (currentProject && currentProject.visible !== false) {
+        if (currentProject && currentProject.visible !== false && (!isNavigatingMode || (navTargetProjectId && currentProject.id === navTargetProjectId))) {
           (currentProject?.custom_texts || []).forEach(t => {
             if (typeof t.lat !== 'number' || typeof t.lng !== 'number') return;
             const isSel = t.id === selectedCustomTextId;
@@ -2114,14 +2064,15 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     }
 
     // =========================================================================
-    // 5C. SISTEMA DE LOCALIZACIÓN Y NAVEGACIÓN "IR CON RUTA"
+    // 5C. SISTEMA DE LOCALIZACIÓN Y NAVEGACIÓN ESTILO GOOGLE MAPS ("Iniciar RUTA")
     // =========================================================================
-    function openRouteCardForLot(lot, proj, centroid) {
+    function selectDestinationForLot(lot, proj, centroid) {
       if (!lot || !centroid) return;
       if (isNavigatingMode) stopGoogleMapsNavigation(true);
       currentDestinationCoords = {
         lat: centroid.lat,
         lng: centroid.lng,
+        projId: proj ? proj.id : null,
         label: `${proj ? proj.nombre : 'Proyecto'} - ${lot.code || 'Lote'}`,
         projName: proj ? proj.nombre : 'Proyecto',
         lotCode: lot.code || 'Lote',
@@ -2129,62 +2080,18 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         price: lot.price,
         status: lot.status
       };
-
       if (clickedLocationLayer) clickedLocationLayer.clearLayers();
-
-      const card = document.getElementById('routeCard');
-      const title = document.getElementById('routeCardTitle');
-      const badge = document.getElementById('routeCardBadge');
-      const subtitle = document.getElementById('routeCardSubtitle');
-      const gmaps = document.getElementById('btnGoogleMapsNav');
-      const waze = document.getElementById('btnWazeNav');
-      const iconWrap = document.getElementById('routeCardIconWrap');
-
-      if (title) title.textContent = `${lot.code || 'Lote'} · ${proj ? proj.nombre : 'Propiedad'}`;
-      if (subtitle) {
-        const areaTxt = Math.round(Number(lot.area || 0));
-        const priceTxt = Number(lot.price || 0).toLocaleString('en-US');
-        subtitle.textContent = `${areaTxt} m² · S/. ${priceTxt}`;
-      }
-
-      if (badge) {
-        const st = String(lot.status || 'Disponible').trim();
-        badge.textContent = st;
-        if (st.toLowerCase() === 'vendido') {
-          badge.className = 'text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-400/40';
-        } else if (st.toLowerCase() === 'reservado') {
-          badge.className = 'text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40';
-        } else {
-          badge.className = 'text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40';
-        }
-      }
-
-      if (iconWrap) {
-        iconWrap.innerHTML = `
-          <svg class="w-4 h-4 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-            <polyline points="2 17 12 22 22 17"></polyline>
-            <polyline points="2 12 12 17 22 12"></polyline>
-          </svg>
-        `;
-      }
-
-      if (gmaps) gmaps.href = `https://www.google.com/maps/dir/?api=1&destination=${centroid.lat},${centroid.lng}&travelmode=driving&dir_action=navigate`;
-      if (waze) waze.href = `https://waze.com/ul?ll=${centroid.lat},${centroid.lng}&navigate=yes`;
-
       resetRouteButtonState();
-
-      if (card) {
-        card.classList.remove('hidden');
-      }
+      showToast(`📍 ${lot.code || 'Lote'} seleccionado · Pulsa "Iniciar RUTA" para ir.`);
     }
 
-    function openRouteCardForMapLocation(latlng) {
+    function selectDestinationForMapLocation(latlng) {
       if (!latlng || typeof latlng.lat !== 'number') return;
       if (isNavigatingMode) stopGoogleMapsNavigation(true);
       currentDestinationCoords = {
         lat: latlng.lat,
         lng: latlng.lng,
+        projId: null,
         label: 'Punto Seleccionado',
         projName: 'Ubicación en el mapa',
         lotCode: 'Punto',
@@ -2215,38 +2122,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         clickedLocationLayer.addLayer(marker);
       }
 
-      const card = document.getElementById('routeCard');
-      const title = document.getElementById('routeCardTitle');
-      const badge = document.getElementById('routeCardBadge');
-      const subtitle = document.getElementById('routeCardSubtitle');
-      const gmaps = document.getElementById('btnGoogleMapsNav');
-      const waze = document.getElementById('btnWazeNav');
-      const iconWrap = document.getElementById('routeCardIconWrap');
-
-      if (title) title.textContent = '📍 Punto Seleccionado en el Mapa';
-      if (subtitle) subtitle.textContent = `Coordenadas: ${latlng.lat.toFixed(6)}, ${latlng.lng.toFixed(6)}`;
-      if (badge) {
-        badge.textContent = 'GPS';
-        badge.className = 'text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/40';
-      }
-
-      if (iconWrap) {
-        iconWrap.innerHTML = `
-          <svg class="w-4 h-4 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"></path>
-            <circle cx="12" cy="10" r="3"></circle>
-          </svg>
-        `;
-      }
-
-      if (gmaps) gmaps.href = `https://www.google.com/maps/dir/?api=1&destination=${latlng.lat},${latlng.lng}&travelmode=driving&dir_action=navigate`;
-      if (waze) waze.href = `https://waze.com/ul?ll=${latlng.lat},${latlng.lng}&navigate=yes`;
-
       resetRouteButtonState();
-
-      if (card) {
-        card.classList.remove('hidden');
-      }
+      showToast('📍 Punto fijado · Pulsa "Iniciar RUTA" para navegar.');
     }
 
     function resetRouteButtonState() {
@@ -2254,17 +2131,12 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         const dockLbl = document.getElementById('lblStartRouteDock');
         if (dockLbl) dockLbl.textContent = 'Iniciar RUTA';
       }
-      const infoBox = document.getElementById('routeInfoBox');
-      if (infoBox) infoBox.classList.add('hidden');
     }
 
-    function closeRouteCard() {
-      const card = document.getElementById('routeCard');
-      if (card) card.classList.add('hidden');
-      if (!isNavigatingMode) {
-        clearActiveRoute();
-        if (clickedLocationLayer) clickedLocationLayer.clearLayers();
-      }
+    function clearSelectedDestination() {
+      clearActiveRoute();
+      if (clickedLocationLayer) clickedLocationLayer.clearLayers();
+      currentDestinationCoords = null;
       if (selectedLotId && !isEditorOpen) {
         selectedLotId = null;
         renderAllProjectsAndLots();
@@ -2390,6 +2262,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           currentDestinationCoords = {
             lat: Number(currentProject.lat),
             lng: Number(currentProject.lng),
+            projId: currentProject.id,
             label: currentProject.nombre || 'Proyecto Activo',
             projName: currentProject.nombre || 'Proyecto',
             lotCode: 'Proyecto',
@@ -2445,12 +2318,6 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
               drawRouteOnMap(route.geometry, [userLat, userLng], [lat, lng], label, distKm, durMin, heading);
 
-              // Actualizar indicadores de ruta y activar HUD estilo Google Maps
-              const infoBox = document.getElementById('routeInfoBox');
-              const distText = document.getElementById('routeDistanceText');
-              if (infoBox) infoBox.classList.remove('hidden');
-              if (distText) distText.textContent = `Ruta: ${distKm} km (~${durMin} min en auto)`;
-
               activateNavigationHud(userLat, userLng, lat, lng, label, route.distance, route.duration);
               startLivePositionWatcher(lat, lng, label);
               showToast(`🧭 Navegación iniciada: ${distKm} km (~${durMin} min).`);
@@ -2472,12 +2339,14 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
     function activateNavigationHud(userLat, userLng, destLat, destLng, destLabel, totalDistMeters, totalDurSec) {
       isNavigatingMode = true;
+      navTargetProjectId = (currentDestinationCoords && currentDestinationCoords.projId) ? currentDestinationCoords.projId : null;
       navFollowCamera = true;
       setStartRouteDockActiveUI(true);
 
-      // Ocultar tarjeta previa y controles superiores para despejar la vista de navegación
-      const card = document.getElementById('routeCard');
-      if (card) card.classList.add('hidden');
+      // Ocultar los demás proyectos durante la ruta
+      renderAllProjectsAndLots();
+
+      // Ocultar controles superiores para despejar la vista de navegación
       const topFilters = document.getElementById('topFiltersBar');
       if (topFilters) topFilters.classList.add('hidden');
       const projWrap = document.getElementById('projectsDropdownWrap');
@@ -2645,6 +2514,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
     function stopGoogleMapsNavigation(clearRoute = true) {
       isNavigatingMode = false;
+      navTargetProjectId = null;
       if (navWatchId !== null && navigator.geolocation) {
         navigator.geolocation.clearWatch(navWatchId);
         navWatchId = null;
@@ -2662,6 +2532,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       }
 
       setStartRouteDockActiveUI(false);
+      // Mostrar nuevamente todos los proyectos visibles en el mapa
+      renderAllProjectsAndLots();
 
       if (clearRoute) {
         clearActiveRoute();
@@ -2747,8 +2619,6 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       navUserMarker = null;
       navRouteMainLine = null;
       navSteps = [];
-      const infoBox = document.getElementById('routeInfoBox');
-      if (infoBox) infoBox.classList.add('hidden');
       resetRouteButtonState();
     }
 
@@ -2824,7 +2694,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       }
 
       if (!isEditorOpen) {
-        openRouteCardForLot(lot, proj, centroid);
+        selectDestinationForLot(lot, proj, centroid);
       }
     }
 
@@ -3087,7 +2957,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       currentProject = found;
       selectedLotId = null;
       if (isNavigatingMode) stopGoogleMapsNavigation(true);
-      closeRouteCard();
+      clearSelectedDestination();
       expandedProjectIds.clear();
       expandedProjectIds.add(found.id);
       syncProjectFormUI();
