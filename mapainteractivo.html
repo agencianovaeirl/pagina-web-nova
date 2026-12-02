@@ -1275,6 +1275,15 @@
       </div>
 
       <div class="p-5 overflow-y-auto custom-scroll space-y-4">
+        <div id="sbMissingColsBanner" class="hidden p-3 rounded-2xl bg-amber-500/15 border border-amber-400/50 text-xs text-amber-100 space-y-1.5">
+          <div class="font-extrabold text-amber-300">⚠️ Faltan columnas en Supabase para guardar Polígonos y Descripciones</div>
+          <p class="text-[11px] text-slate-200 leading-snug">Tu tabla <code>nova_propiedades</code> aún no tiene: <strong id="sbMissingColsText" class="text-white">lotes, lot_data_json, detailed_desc, foto4</strong>. Por eso los polígonos se guardan solo localmente hasta que ejecutes el SQL abajo.</p>
+          <div class="flex items-center gap-2 pt-0.5">
+            <button onclick="copySqlScript()" type="button" class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10.5px] cursor-pointer">📋 Copiar SQL ahora</button>
+            <a href="https://supabase.com/dashboard/project/zrtfayhgoeoqwakbuakn/sql/new" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-sky-300 font-bold text-[10.5px]">Abrir SQL Editor ↗</a>
+          </div>
+        </div>
+
         <div class="space-y-2.5">
           <div>
             <label class="block text-[11px] font-semibold text-slate-300 mb-1">Supabase Project URL</label>
@@ -1414,7 +1423,9 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     // 1. CONSTANTES Y ESTADO GLOBAL
     // =========================================================================
     const STORAGE_KEY = 'agencia_nova_proyectos_v10';
+    const BACKUP_LOTES_KEY = 'agencia_nova_lotes_backup_v1';
     const SB_CONF_KEY = 'agencia_nova_supabase_cfg_v1';
+    let supabaseMissingSchemaCols = [];
 
     // Credenciales predeterminadas de Supabase (idénticas a terrenos.html)
     const DEFAULT_SUPABASE_PROJECT_REF = "zrtfayhgoeoqwakbuakn";
@@ -1743,8 +1754,127 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       } catch(e) {}
     })();
 
+    function normalizeLotList(rawLotes) {
+      if (!Array.isArray(rawLotes)) return [];
+      return rawLotes.map((lot, i) => {
+        if (!lot || typeof lot !== 'object') return null;
+        let coordsRaw = lot.coords;
+        if (!Array.isArray(coordsRaw) && Array.isArray(lot.points)) coordsRaw = lot.points;
+        const coords = Array.isArray(coordsRaw)
+          ? coordsRaw.map(c => {
+              if (Array.isArray(c) && c.length >= 2) return { lat: Number(c[0]), lng: Number(c[1]) };
+              if (c && typeof c === 'object') return { lat: Number(c.lat ?? c.latitude), lng: Number(c.lng ?? c.lon ?? c.longitude) };
+              return null;
+            }).filter(c => c && isFinite(c.lat) && isFinite(c.lng))
+          : [];
+        if (coords.length < 3) return null;
+        const s = String(lot.status || lot.estado || '').trim().toLowerCase();
+        const status = s === 'vendido' ? 'Vendido' : (s === 'reservado' ? 'Reservado' : 'Disponible');
+        return {
+          ...lot,
+          id: lot.id || `lot-${Date.now()}-${i}`,
+          code: lot.code || lot.lote || `L-${i + 1}`,
+          area: Number(lot.area ?? lot.area_m2 ?? 0) || 0,
+          price: Number(lot.price ?? lot.precio ?? 0) || 0,
+          status,
+          coords
+        };
+      }).filter(Boolean);
+    }
+
+    function readLotesBackupMap() {
+      const map = new Map();
+      const absorb = (arr) => {
+        if (!Array.isArray(arr)) return;
+        arr.forEach(item => {
+          if (!item || typeof item !== 'object') return;
+          const id = item.id ? String(item.id) : '';
+          const nameKey = String(item.nombre || item.title || item.titulo || '').trim().toUpperCase();
+          let candidateLotes = normalizeLotList(item.lotes);
+          if (!candidateLotes.length && item.lotDataJson) {
+            try {
+              const parsed = typeof item.lotDataJson === 'string' ? JSON.parse(item.lotDataJson) : item.lotDataJson;
+              if (Array.isArray(parsed)) candidateLotes = normalizeLotList(parsed);
+              else if (parsed && Array.isArray(parsed.lotes)) candidateLotes = normalizeLotList(parsed.lotes);
+            } catch (e) {}
+          }
+          const entry = {
+            lotes: candidateLotes,
+            custom_lines: Array.isArray(item.custom_lines) ? item.custom_lines : [],
+            custom_texts: Array.isArray(item.custom_texts) ? item.custom_texts : [],
+            calco_config: (item.calco_config && typeof item.calco_config === 'object') ? item.calco_config : null,
+            detailedDesc: String(item.detailedDesc || item.detailed_desc || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim(),
+            foto4: String(item.foto4 || '').trim(),
+            plano_url: String(item.plano_url || '').trim()
+          };
+          const mergeTarget = (key) => {
+            if (!key) return;
+            const prev = map.get(key) || { lotes: [], custom_lines: [], custom_texts: [], calco_config: null, detailedDesc: '', foto4: '', plano_url: '' };
+            if (entry.lotes.length > prev.lotes.length) prev.lotes = entry.lotes;
+            if (entry.custom_lines.length > prev.custom_lines.length) prev.custom_lines = entry.custom_lines;
+            if (entry.custom_texts.length > prev.custom_texts.length) prev.custom_texts = entry.custom_texts;
+            if (!prev.calco_config && entry.calco_config) prev.calco_config = entry.calco_config;
+            if (!prev.detailedDesc && entry.detailedDesc) prev.detailedDesc = entry.detailedDesc;
+            if (!prev.foto4 && entry.foto4) prev.foto4 = entry.foto4;
+            if (!prev.plano_url && entry.plano_url) prev.plano_url = entry.plano_url;
+            map.set(key, prev);
+          };
+          mergeTarget(id);
+          if (nameKey) mergeTarget(`NAME:${nameKey}`);
+        });
+      };
+
+      try {
+        // 1. Leer backup dedicado (solo guarda arrays no vacíos)
+        const rawBk = localStorage.getItem(BACKUP_LOTES_KEY);
+        if (rawBk) {
+          const bkObj = JSON.parse(rawBk);
+          if (bkObj && typeof bkObj === 'object') {
+            absorb(Object.values(bkObj));
+          }
+        }
+        // 2. Escanear todas las llaves relacionadas en localStorage por si quedó respaldo en otra versión
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k || k === BACKUP_LOTES_KEY || (!k.includes('nova') && !k.includes('proyect'))) continue;
+          const raw = localStorage.getItem(k);
+          if (!raw || raw.length < 3 || raw[0] !== '[') continue;
+          try {
+            absorb(JSON.parse(raw));
+          } catch (e) {}
+        }
+      } catch (err) {}
+      return map;
+    }
+
+    function saveLotesBackup(projectList) {
+      if (!Array.isArray(projectList)) return;
+      try {
+        const rawBk = localStorage.getItem(BACKUP_LOTES_KEY);
+        const bkObj = (rawBk ? JSON.parse(rawBk) : {}) || {};
+        projectList.forEach(p => {
+          if (!p || !p.id) return;
+          const prev = bkObj[p.id] || {};
+          const normLotes = normalizeLotList(p.lotes);
+          bkObj[p.id] = {
+            id: p.id,
+            nombre: p.nombre || p.title || prev.nombre || '',
+            lotes: normLotes.length > 0 ? normLotes : (Array.isArray(prev.lotes) ? prev.lotes : []),
+            custom_lines: (Array.isArray(p.custom_lines) && p.custom_lines.length > 0) ? p.custom_lines : (prev.custom_lines || []),
+            custom_texts: (Array.isArray(p.custom_texts) && p.custom_texts.length > 0) ? p.custom_texts : (prev.custom_texts || []),
+            calco_config: p.calco_config || prev.calco_config || null,
+            detailedDesc: p.detailedDesc || prev.detailedDesc || '',
+            foto4: p.foto4 || prev.foto4 || '',
+            plano_url: p.plano_url || prev.plano_url || ''
+          };
+        });
+        localStorage.setItem(BACKUP_LOTES_KEY, JSON.stringify(bkObj));
+      } catch (err) {}
+    }
+
     function loadProjectsLocal() {
       try {
+        const backupMap = readLotesBackupMap();
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
@@ -1758,27 +1888,24 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                 if (!Array.isArray(p.custom_lines)) p.custom_lines = [];
                 if (!Array.isArray(p.custom_texts)) p.custom_texts = [];
 
-                const hasValidLotes = Array.isArray(p.lotes) && p.lotes.length > 0 && p.lotes.some(l => Array.isArray(l.coords) && l.coords.length >= 3);
+                p.lotes = normalizeLotList(p.lotes);
+                if (!p.lotes.length) {
+                  const bk = backupMap.get(String(p.id)) || backupMap.get(`NAME:${String(p.nombre || p.title || '').trim().toUpperCase()}`);
+                  if (bk) {
+                    if (bk.lotes.length) p.lotes = bk.lotes;
+                    if (!p.custom_lines.length && bk.custom_lines.length) p.custom_lines = bk.custom_lines;
+                    if (!p.custom_texts.length && bk.custom_texts.length) p.custom_texts = bk.custom_texts;
+                    if (!p.detailedDesc && bk.detailedDesc) p.detailedDesc = bk.detailedDesc;
+                    if (!p.foto4 && bk.foto4) p.foto4 = bk.foto4;
+                  }
+                }
+
+                const hasValidLotes = Array.isArray(p.lotes) && p.lotes.length > 0;
                 if (!hasValidLotes) {
                   if (p.id === 'proj-fortunato' || (p.nombre && p.nombre.toLowerCase().includes('fortunato'))) {
                     p.lotes = buildFortunatoLots(p.lat, p.lng);
                   }
                 }
-
-                // Normalizar coordenadas y estados de los lotes
-                (p.lotes || []).forEach(lot => {
-                  if (Array.isArray(lot.coords)) {
-                    lot.coords = lot.coords.map(c => {
-                      if (Array.isArray(c) && c.length >= 2) return { lat: Number(c[0]), lng: Number(c[1]) };
-                      if (c && typeof c === 'object') return { lat: Number(c.lat ?? c.latitude), lng: Number(c.lng ?? c.lon ?? c.longitude) };
-                      return c;
-                    }).filter(c => c && !isNaN(c.lat) && !isNaN(c.lng));
-                  }
-                  const s = String(lot.status || '').trim().toLowerCase();
-                  if (s === 'vendido') lot.status = 'Vendido';
-                  else if (s === 'reservado') lot.status = 'Reservado';
-                  else lot.status = 'Disponible';
-                });
 
                 p.custom_texts.forEach(t => {
                   if (!t.size || t.size === 15 || t.size === 16 || t.size === 20) t.size = 11;
@@ -1816,6 +1943,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     function saveProjectsLocal() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
+        saveLotesBackup(projects);
       } catch (err) {
         console.warn('No se pudo guardar en localStorage:', err);
       }
@@ -2173,72 +2301,77 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
         // 2. Polígonos de cada lote (borde blanco constante 1.8px)
         (proj.lotes || []).forEach(lot => {
-          if (!lot.coords || lot.coords.length < 3) return;
-          const isSelected = isCurrent && lot.id === selectedLotId;
-          const lotStat = String(lot.status || '').trim();
-          const matchesFilter = (filterStatus === 'ALL' || lotStat.toLowerCase() === filterStatus.toLowerCase());
-          const style = getStatusStyle(lotStat);
-          const centroid = getPolygonCentroid(lot.coords);
+          try {
+            if (!lot.coords || lot.coords.length < 3) return;
+            const latLngs = lot.coords.map(c => [Number(c.lat), Number(c.lng)]).filter(pt => isFinite(pt[0]) && isFinite(pt[1]));
+            if (latLngs.length < 3) return;
 
-          const latLngs = lot.coords.map(c => [c.lat, c.lng]);
+            const isSelected = isCurrent && lot.id === selectedLotId;
+            const lotStat = String(lot.status || '').trim();
+            const matchesFilter = (filterStatus === 'ALL' || lotStat.toLowerCase() === filterStatus.toLowerCase());
+            const style = getStatusStyle(lotStat);
+            const centroid = getPolygonCentroid(lot.coords);
 
-          const poly = L.polygon(latLngs, {
-            color: '#ffffff',
-            weight: isSelected ? 2.6 : 1.8,
-            opacity: matchesFilter ? 1 : 0.25,
-            fillColor: style.fill,
-            fillOpacity: matchesFilter ? 0.50 : 0.10,
-            lineJoin: 'round'
-          });
-
-          poly.on('click', (e) => {
-            if (isDrawingPolygon) return;
-            L.DomEvent.stopPropagation(e);
-            if (!isCurrent) {
-              switchProject(proj.id, false);
-            }
-            toggleLotSelection(lot.id);
-            if (!isEditorOpen) {
-              selectDestinationForLot(lot, proj, centroid);
-            }
-          });
-
-          polygonsLayerGroup.addLayer(poly);
-          if (isSelected) {
-            poly.bringToFront();
-            const ringLatLngs = [...latLngs, latLngs[0]];
-            L.polyline(ringLatLngs, {
+            const poly = L.polygon(latLngs, {
               color: '#ffffff',
-              weight: 2.8,
-              opacity: 1,
-              lineJoin: 'round',
-              interactive: false,
-              className: 'lot-border-pulse'
-            }).addTo(polygonsLayerGroup);
+              weight: isSelected ? 2.6 : 1.8,
+              opacity: matchesFilter ? 1 : 0.25,
+              fillColor: style.fill,
+              fillOpacity: matchesFilter ? 0.50 : 0.10,
+              lineJoin: 'round'
+            });
+
+            poly.on('click', (e) => {
+              if (isDrawingPolygon) return;
+              L.DomEvent.stopPropagation(e);
+              if (!isCurrent) {
+                switchProject(proj.id, false);
+              }
+              toggleLotSelection(lot.id);
+              if (!isEditorOpen) {
+                selectDestinationForLot(lot, proj, centroid);
+              }
+            });
+
+            polygonsLayerGroup.addLayer(poly);
+            if (isSelected) {
+              poly.bringToFront();
+              const ringLatLngs = [...latLngs, latLngs[0]];
+              L.polyline(ringLatLngs, {
+                color: '#ffffff',
+                weight: 2.8,
+                opacity: 1,
+                lineJoin: 'round',
+                interactive: false,
+                className: 'lot-border-pulse'
+              }).addTo(polygonsLayerGroup);
+            }
+
+            // 3. Etiqueta limpia sin recuadro (Código, Área, Precio, Estado)
+            const labelIcon = L.divIcon({
+              className: 'lot-label-icon',
+              html: `
+                <div class="lot-label-inner ${isSelected ? 'is-selected' : ''}" style="opacity:${matchesFilter ? 1 : 0.25}">
+                  <div class="lot-lbl-code">${escapeHtml(lot.code || 'Lote')}</div>
+                  <div class="lot-lbl-area">${Math.round(Number(lot.area || 0))}m²</div>
+                  <div class="lot-lbl-price">S/.${Number(lot.price || 0).toLocaleString('en-US')}</div>
+                  <div class="lot-lbl-status" style="color:${style.textColor}">${style.label}</div>
+                </div>
+              `,
+              iconSize: [0, 0]
+            });
+
+            labelIcon.options.iconAnchor = [0, 0];
+            const lblMarker = L.marker([centroid.lat, centroid.lng], {
+              icon: labelIcon,
+              interactive: false
+            });
+            lblMarker._lotCoords = lot.coords;
+            lblMarker._lotCentroid = centroid;
+            labelsLayerGroup.addLayer(lblMarker);
+          } catch (polyErr) {
+            console.warn('[Render Polygon Skip]', polyErr);
           }
-
-          // 3. Etiqueta limpia sin recuadro (Código, Área, Precio, Estado)
-          const labelIcon = L.divIcon({
-            className: 'lot-label-icon',
-            html: `
-              <div class="lot-label-inner ${isSelected ? 'is-selected' : ''}" style="opacity:${matchesFilter ? 1 : 0.25}">
-                <div class="lot-lbl-code">${escapeHtml(lot.code || 'Lote')}</div>
-                <div class="lot-lbl-area">${Math.round(Number(lot.area || 0))}m²</div>
-                <div class="lot-lbl-price">S/.${Number(lot.price || 0).toLocaleString('en-US')}</div>
-                <div class="lot-lbl-status" style="color:${style.textColor}">${style.label}</div>
-              </div>
-            `,
-            iconSize: [0, 0]
-          });
-
-          labelIcon.options.iconAnchor = [0, 0];
-          const lblMarker = L.marker([centroid.lat, centroid.lng], {
-            icon: labelIcon,
-            interactive: false
-          });
-          lblMarker._lotCoords = lot.coords;
-          lblMarker._lotCentroid = centroid;
-          labelsLayerGroup.addLayer(lblMarker);
         });
       });
 
@@ -6688,24 +6821,16 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
         if (error) throw error;
 
-        // Mostrar u ocultar alerta si faltan columnas en Supabase (ej. detailed_desc, foto4)
-        const alertEl = document.getElementById('ep_missing_cols_alert');
-        const listEl = document.getElementById('ep_missing_cols_list');
-        if (missingColsFound.length > 0) {
-          console.warn('[Supabase] Columnas faltantes en tabla nova_propiedades:', missingColsFound);
-          if (alertEl) alertEl.classList.remove('hidden');
-          if (listEl) listEl.textContent = missingColsFound.join(', ');
-        } else if (alertEl) {
-          alertEl.classList.add('hidden');
-        }
+        // Mostrar u ocultar alertas si faltan columnas en Supabase (ej. lotes, detailed_desc, foto4)
+        updateSupabaseMissingSchemaAlert(missingColsFound);
 
         const badge = document.getElementById('badgeDbState');
         if (badge) {
           badge.textContent = `Supabase OK (${rows.length})`;
-          badge.className = 'text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40';
+          badge.className = 'hidden';
         }
         if (missingColsFound.length > 0) {
-          showToast(`✅ Guardado en local + Supabase. ⚠️ Ejecuta el SQL para habilitar: ${missingColsFound.slice(0, 3).join(', ')}`);
+          showToast(`✅ Guardado en local + Supabase. ⚠️ Ejecuta el SQL para guardar en la nube: ${missingColsFound.slice(0, 3).join(', ')}`);
         } else {
           showToast(`✅ ${rows.length} proyecto(s) guardados en nova_propiedades.`);
         }
@@ -6713,6 +6838,25 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       } catch (err) {
         console.error('[Supabase Save Error]', err);
         showToast(`Error al guardar: ${err.message || 'Verifica permisos RLS'}`);
+      }
+    }
+
+    function updateSupabaseMissingSchemaAlert(missingCols) {
+      supabaseMissingSchemaCols = Array.isArray(missingCols) ? missingCols : [];
+      const alertEl = document.getElementById('ep_missing_cols_alert');
+      const listEl = document.getElementById('ep_missing_cols_list');
+      const sbBanner = document.getElementById('sbMissingColsBanner');
+      const sbText = document.getElementById('sbMissingColsText');
+
+      if (supabaseMissingSchemaCols.length > 0) {
+        const joined = supabaseMissingSchemaCols.join(', ');
+        if (alertEl) alertEl.classList.remove('hidden');
+        if (listEl) listEl.textContent = joined;
+        if (sbBanner) sbBanner.classList.remove('hidden');
+        if (sbText) sbText.textContent = joined;
+      } else {
+        if (alertEl) alertEl.classList.add('hidden');
+        if (sbBanner) sbBanner.classList.add('hidden');
       }
     }
 
@@ -6734,14 +6878,21 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           return;
         }
 
+        // Detectar automáticamente qué columnas importantes faltan en la tabla remota de Supabase
+        const sampleRow = data[0] || {};
+        const criticalCols = ['lotes', 'lot_data_json', 'detailed_desc', 'foto4', 'calco_config', 'plano_url', 'custom_lines', 'custom_texts'];
+        const detectedMissing = criticalCols.filter(c => !Object.prototype.hasOwnProperty.call(sampleRow, c));
+        updateSupabaseMissingSchemaAlert(detectedMissing);
+
         const validData = (data || []).filter(r => !isExcludedProject(r));
         if (!validData.length) {
           if (!isSilent) showToast('No se encontraron propiedades inmobiliarias válidas en nova_propiedades.');
           return;
         }
 
-        // Preservar campos extendidos locales y cruzar datos del catálogo (terrenos.html) si aún no existen columnas en Supabase
+        // Preservar campos extendidos locales, respaldos previos y datos del catálogo (terrenos.html)
         const localPrevMap = new Map((projects || []).map(p => [String(p.id), p]));
+        const backupMap = readLotesBackupMap();
         const catalogMap = getCatalogExtrasMap();
 
         const loadedProjects = validData.map((r, idx) => {
@@ -6750,6 +6901,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           const catItem = catalogMap.get(id) || {};
 
           const nombre = String(r.nombre || r.title || r.titulo || localPrev.nombre || catItem.title || `Propiedad #${idx + 1}`);
+          const bkItem = backupMap.get(id) || backupMap.get(`NAME:${nombre.trim().toUpperCase()}`) || {};
+
           const location = String(r.location || r.ubicacion || localPrev.location || catItem.location || 'Cusco, Perú');
           const rawLk = r.location_key || r.locationKey || localPrev.locationKey || catItem.locationKey || 'cusco';
           const locationKey = inferLocationKey(location, rawLk);
@@ -6763,8 +6916,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           const feat1Text = String(r.feat1_text || r.feat1Text || localPrev.feat1Text || catItem.feat1Text || 'Título SUNARP');
           const feat2Text = String(r.feat2_text || r.feat2Text || localPrev.feat2Text || catItem.feat2Text || 'Servicios Listos');
           const rawRemoteDesc = String(r.detailed_desc || r.detailedDesc || r.descripcion || r.description || r.detalle || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
-          const detailedDesc = rawRemoteDesc || String(localPrev.detailedDesc || catItem.detailedDesc || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
-          let foto4 = resolvePropMediaUrl(r.foto4 || r.plano_ver_url || localPrev.foto4 || catItem.foto4 || '', '');
+          const detailedDesc = rawRemoteDesc || String(localPrev.detailedDesc || bkItem.detailedDesc || catItem.detailedDesc || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
+          let foto4 = resolvePropMediaUrl(r.foto4 || r.plano_ver_url || localPrev.foto4 || bkItem.foto4 || catItem.foto4 || '', '');
 
           // Coordenadas con alta precisión
           let lat = Number(r.lat);
@@ -6780,10 +6933,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           if (!lat || isNaN(lat)) lat = Number(localPrev.lat) || DEFAULT_LAT;
           if (!lng || isNaN(lng)) lng = Number(localPrev.lng) || DEFAULT_LNG;
 
-          const plano_url = r.plano_url || r.lotizacion_img || localPrev.plano_url || DEFAULT_PLAN_URL;
+          const plano_url = r.plano_url || r.lotizacion_img || localPrev.plano_url || bkItem.plano_url || DEFAULT_PLAN_URL;
 
           // Configuración de Calco (preservar local si el remoto no tiene esa columna aún)
-          let calco_config = r.calco_config || localPrev.calco_config;
+          let calco_config = r.calco_config || localPrev.calco_config || bkItem.calco_config;
           if (!calco_config || typeof calco_config !== 'object' || !calco_config.lat) {
             calco_config = {
               lat: lat,
@@ -6795,13 +6948,27 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             };
           }
 
-          // Lotes, Polígonos, Líneas y Textos (preservar locales si aún no existen columnas en Supabase)
-          let lotes = Array.isArray(localPrev.lotes) && localPrev.lotes.length > 0 ? localPrev.lotes : [];
-          let custom_lines = Array.isArray(localPrev.custom_lines) && localPrev.custom_lines.length > 0 ? localPrev.custom_lines : [];
-          let custom_texts = Array.isArray(localPrev.custom_texts) && localPrev.custom_texts.length > 0 ? localPrev.custom_texts : [];
+          // Lotes, Polígonos, Líneas y Textos (preservar locales, backup o catálogo si aún no existen columnas en Supabase)
+          let lotes = normalizeLotList(localPrev.lotes);
+          if (!lotes.length && Array.isArray(bkItem.lotes) && bkItem.lotes.length) lotes = bkItem.lotes;
+          if (!lotes.length && catItem.lotDataJson) {
+            try {
+              const pCat = typeof catItem.lotDataJson === 'string' ? JSON.parse(catItem.lotDataJson) : catItem.lotDataJson;
+              if (Array.isArray(pCat)) lotes = normalizeLotList(pCat);
+              else if (pCat && Array.isArray(pCat.lotes)) lotes = normalizeLotList(pCat.lotes);
+            } catch (e) {}
+          }
+
+          let custom_lines = (Array.isArray(localPrev.custom_lines) && localPrev.custom_lines.length > 0)
+            ? localPrev.custom_lines
+            : (Array.isArray(bkItem.custom_lines) ? bkItem.custom_lines : []);
+          let custom_texts = (Array.isArray(localPrev.custom_texts) && localPrev.custom_texts.length > 0)
+            ? localPrev.custom_texts
+            : (Array.isArray(bkItem.custom_texts) ? bkItem.custom_texts : []);
 
           if (Array.isArray(r.lotes) && r.lotes.length > 0) {
-            lotes = r.lotes;
+            const normRemote = normalizeLotList(r.lotes);
+            if (normRemote.length) lotes = normRemote;
           }
           if (Array.isArray(r.custom_lines) && r.custom_lines.length > 0) {
             custom_lines = r.custom_lines;
@@ -6814,9 +6981,13 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             try {
               const parsed = typeof r.lot_data_json === 'string' ? JSON.parse(r.lot_data_json) : r.lot_data_json;
               if (Array.isArray(parsed)) {
-                if (parsed.length) lotes = parsed;
+                const normP = normalizeLotList(parsed);
+                if (normP.length) lotes = normP;
               } else if (parsed && typeof parsed === 'object') {
-                if (Array.isArray(parsed.lotes) && parsed.lotes.length) lotes = parsed.lotes;
+                if (Array.isArray(parsed.lotes)) {
+                  const normP = normalizeLotList(parsed.lotes);
+                  if (normP.length) lotes = normP;
+                }
                 if (Array.isArray(parsed.custom_lines) && parsed.custom_lines.length) custom_lines = parsed.custom_lines;
                 if (Array.isArray(parsed.custom_texts) && parsed.custom_texts.length) custom_texts = parsed.custom_texts;
                 if (parsed.calco_config) calco_config = parsed.calco_config;
@@ -6841,7 +7012,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                   } catch (e2) {}
                 }
                 if (meta && typeof meta === 'object') {
-                  if (Array.isArray(meta.lotes) && meta.lotes.length) lotes = meta.lotes;
+                  if (Array.isArray(meta.lotes)) {
+                    const normM = normalizeLotList(meta.lotes);
+                    if (normM.length) lotes = normM;
+                  }
                   if (Array.isArray(meta.custom_lines) && meta.custom_lines.length) custom_lines = meta.custom_lines;
                   if (Array.isArray(meta.custom_texts) && meta.custom_texts.length) custom_texts = meta.custom_texts;
                   if (meta.calco_config || meta.calco) calco_config = meta.calco_config || meta.calco;
@@ -6857,13 +7031,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             lotes = buildFortunatoLots(lat, lng);
           }
 
-          // Normalizar estados de los lotes
-          (lotes || []).forEach(lot => {
-            const s = String(lot.status || '').trim().toLowerCase();
-            if (s === 'vendido') lot.status = 'Vendido';
-            else if (s === 'reservado') lot.status = 'Reservado';
-            else lot.status = 'Disponible';
-          });
+          lotes = normalizeLotList(lotes);
 
           return {
             id,
@@ -6901,8 +7069,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           loadedProjects.unshift(createDefaultProject());
         }
 
+        const prevSelectedProjId = currentProject ? currentProject.id : null;
         projects = loadedProjects;
-        currentProject = projects.find(p => p.id === 'proj-fortunato' || p.id === 'prop-1') || projects[0];
+        currentProject = (prevSelectedProjId && projects.find(p => p.id === prevSelectedProjId))
+          || projects.find(p => p.id === 'proj-fortunato' || p.id === 'prop-1')
+          || projects[0];
         saveProjectsLocal();
         syncProjectFormUI();
         renderAllProjectsAndLots();
@@ -6915,7 +7086,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         const badge = document.getElementById('badgeDbState');
         if (badge) {
           badge.textContent = `Supabase (${projects.length})`;
-          badge.className = 'text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40';
+          badge.className = 'hidden';
         }
         if (!isSilent) {
           showToast(`✅ ${projects.length} proyecto(s) sincronizados desde nova_propiedades.`);
@@ -6926,7 +7097,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         const badge = document.getElementById('badgeDbState');
         if (badge) {
           badge.textContent = 'Local';
-          badge.className = 'text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-white/10';
+          badge.className = 'hidden';
         }
         if (!isSilent) {
           showToast('Error al cargar de Supabase. Revisa la consola y credenciales.');
