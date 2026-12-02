@@ -431,12 +431,12 @@
       <span class="hidden sm:inline">Volver</span>
     </a>
 
-    <!-- Píldora Desplegable de Proyectos -->
-    <div id="projectsDropdownWrap" class="w-auto sm:w-[285px] max-w-[calc(100vw-72px)] sm:max-w-[calc(100vw-115px)] pointer-events-none">
-      <!-- Botón píldora compacto -->
-      <button onclick="toggleProjectsDropdown()" id="btnProjectsPill" class="pointer-events-auto glass-panel hover:bg-slate-900/95 rounded-2xl px-3 sm:px-3.5 py-2 sm:py-2.5 flex items-center justify-between gap-2.5 sm:gap-3 w-auto max-w-full transition shadow-lg">
-        <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
-          <div class="w-7 h-7 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
+    <!-- Píldora Desplegable de Proyectos + Botón DETALLES -->
+    <div id="projectsDropdownWrap" class="w-auto max-w-[calc(100vw-72px)] sm:max-w-[calc(100vw-115px)] pointer-events-none">
+      <!-- Botón píldora compacto (con acceso directo a DETALLES y despliegue de lista) -->
+      <div id="btnProjectsPill" class="pointer-events-auto glass-panel hover:bg-slate-900/95 rounded-2xl px-2.5 sm:px-3 py-1.5 sm:py-2 flex items-center justify-between gap-2 sm:gap-2.5 w-auto max-w-full transition shadow-lg">
+        <div onclick="toggleProjectsDropdown()" class="flex items-center gap-2 min-w-0 cursor-pointer flex-1" title="Abrir lista de proyectos">
+          <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
             <svg class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="10"></circle>
               <path d="M2 12h20"></path>
@@ -445,19 +445,28 @@
           </div>
           <div class="text-left min-w-0">
             <div class="flex items-center gap-1.5">
-              <span class="text-[11px] font-extrabold text-white">Proyectos (<span id="sidebarProjCount">1</span>)</span>
-              <span id="badgeDbState" class="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-white/10">Local</span>
+              <span class="text-[11px] sm:text-xs font-extrabold text-white whitespace-nowrap">Proyectos (<span id="sidebarProjCount">1</span>)</span>
+              <span id="badgeDbState" class="hidden">Local</span>
             </div>
-            <div id="hudProjectName" class="text-[10.5px] font-semibold text-slate-300 truncate max-w-[125px] sm:max-w-[165px]">Proyecto Fortunato</div>
+            <div id="hudProjectName" class="text-[10.5px] sm:text-[11px] font-bold text-slate-300 truncate max-w-[115px] sm:max-w-[160px]">Proyecto Fortunato</div>
           </div>
         </div>
-        <svg id="projectsPillChevron" class="w-4 h-4 text-slate-300 proj-chevron shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-          <polyline points="6 9 12 15 18 9"></polyline>
-        </svg>
-      </button>
+
+        <!-- Botón DETALLES -->
+        <button onclick="event.stopPropagation(); openProjectDetailsModal()" id="btnOpenPropDetails" type="button" class="px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-[#e9c349] hover:bg-[#f2ca50] text-white font-black text-[10.5px] sm:text-xs tracking-wide shadow-md transition active:scale-95 shrink-0 cursor-pointer" style="text-shadow: 0 1px 2px rgba(0,0,0,0.45);" title="Ver detalles, fotos y plano de esta propiedad">
+          DETALLES
+        </button>
+
+        <!-- Chevron lista desplegable -->
+        <button onclick="toggleProjectsDropdown()" type="button" class="p-1 text-slate-300 hover:text-white transition shrink-0 cursor-pointer" title="Desplegar proyectos">
+          <svg id="projectsPillChevron" class="w-4 h-4 proj-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </button>
+      </div>
 
       <!-- Panel desplegable hacia abajo (Calibrado para no superponerse en móvil ni escritorio) -->
-      <div id="projectsDropdownPanel" class="hidden pointer-events-auto fixed sm:static top-[64px] sm:top-auto left-3.5 sm:left-0 right-3.5 sm:right-auto sm:mt-2 w-auto sm:w-[310px] max-w-[calc(100vw-28px)] sm:max-w-none glass-panel rounded-2xl overflow-hidden z-[750] shadow-2xl bg-slate-950/95 sm:bg-slate-900/95 border border-sky-400/35">
+      <div id="projectsDropdownPanel" class="hidden pointer-events-auto fixed sm:static top-[64px] sm:top-auto left-3.5 sm:left-0 right-3.5 sm:right-auto sm:mt-2 w-auto sm:w-[325px] max-w-[calc(100vw-28px)] sm:max-w-none glass-panel rounded-2xl overflow-hidden z-[750] shadow-2xl bg-slate-950/95 sm:bg-slate-900/95 border border-sky-400/35">
         <div id="projectsSidebarBody" class="max-h-[calc(100vh-175px)] sm:max-h-[calc(100vh-180px)] overflow-y-auto custom-scroll p-2 space-y-1.5">
           <!-- Generado dinámicamente por cada proyecto -->
         </div>
@@ -573,7 +582,7 @@
   </div>
 
   <!-- 6. CUADRO MODO EDITOR (PANEL LATERAL IZQUIERDO - CONSOLIDADO Y AMPLIADO) -->
-  <aside id="editorDrawer" class="hidden fixed top-3.5 bottom-20 left-3.5 z-[620] w-[460px] max-w-[calc(100vw-24px)] glass-panel rounded-3xl flex flex-col overflow-hidden shadow-2xl border border-white/15 transition-[width] duration-300">
+  <aside id="editorDrawer" class="hidden fixed top-3.5 bottom-20 left-3.5 z-[620] w-[490px] max-w-[calc(100vw-24px)] glass-panel rounded-3xl flex flex-col overflow-hidden shadow-2xl border border-white/15 transition-[width] duration-300">
     <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between bg-slate-950/60">
       <div class="flex items-center gap-2">
         <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -588,10 +597,11 @@
     </div>
 
     <!-- Pestañas del Editor Consolidado -->
-    <div class="grid grid-cols-3 gap-1.5 p-2 border-b border-white/10 bg-slate-950/80 text-[11px] font-extrabold">
+    <div class="grid grid-cols-4 gap-1 p-2 border-b border-white/10 bg-slate-950/80 text-[10px] font-extrabold leading-tight">
       <button onclick="switchEditorTab(1)" id="tabBtn1" class="py-2 px-1 rounded-xl bg-amber-400 text-slate-950 transition text-center shadow">1. Proyecto y Plano</button>
       <button onclick="switchEditorTab(2)" id="tabBtn2" class="py-2 px-1 rounded-xl text-slate-300 hover:bg-white/10 transition text-center">2. Polígonos</button>
       <button onclick="switchEditorTab(3)" id="tabBtn3" class="py-2 px-1 rounded-xl text-slate-300 hover:bg-white/10 transition text-center">3. Texto y Línea</button>
+      <button onclick="switchEditorTab(4)" id="tabBtn4" class="py-2 px-1 rounded-xl text-slate-300 hover:bg-white/10 transition text-center">4. Modificar Propiedad</button>
     </div>
 
     <!-- Contenido Scrolleable -->
@@ -921,8 +931,296 @@
         </div>
       </div>
 
+      <!-- PESTAÑA 4: MODIFICAR PROPIEDAD (DISEÑO VERDE/ORO TIPO MODIFICAR PROPIEDAD.JPG + FOTO 4 VER PLANO) -->
+      <div id="editorTab4" class="hidden space-y-3 text-xs bg-[#0d2417]/95 border border-[#d4af37]/35 rounded-2xl p-3.5 shadow-xl">
+        <div>
+          <h3 class="text-base font-black text-white leading-tight">Modificar Propiedad</h3>
+          <p class="text-[10.5px] font-semibold text-[#d4af37] mt-0.5">Completa los datos del inmueble para publicarlo en la web</p>
+        </div>
+
+        <form id="editorPropForm" onsubmit="event.preventDefault(); saveTab4PropertyToSupabase();" class="space-y-3">
+          <!-- Título y Ubicación Visible -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[9.5px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Título de Propiedad *</label>
+              <input id="ep_title" type="text" required placeholder="Ej. PROY. 7 TINAJAS" class="w-full bg-[#081810] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]" />
+            </div>
+            <div>
+              <label class="block text-[9.5px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Ubicación / Ciudad Visible *</label>
+              <input id="ep_location" type="text" required placeholder="Ej. Quillabamba" class="w-full bg-[#081810] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]" />
+            </div>
+          </div>
+
+          <!-- Filtro de Ubicación y Tipo de Inmueble -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[9.5px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Filtro de Ubicación *</label>
+              <select id="ep_location_key" class="w-full bg-[#081810] border border-white/20 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]">
+                <option value="cusco">Cusco (Centro / Metropolitano)</option>
+                <option value="wanchaq">Wanchaq</option>
+                <option value="santiago">Santiago</option>
+                <option value="san-sebastian">San Sebastián</option>
+                <option value="san-jeronimo">San Jerónimo</option>
+                <option value="poroy">Poroy</option>
+                <option value="saylla">Saylla</option>
+                <option value="ccorcca">Ccorcca</option>
+                <option value="urubamba">Urubamba (Valle Sagrado)</option>
+                <option value="calca">Calca</option>
+                <option value="anta">Anta</option>
+                <option value="maras">Maras / Huaypo</option>
+                <option value="quillabamba">Quillabamba</option>
+                <option value="la-convencion">La Convención</option>
+                <option value="acomayo">Acomayo</option>
+                <option value="canas">Canas</option>
+                <option value="canchis">Canchis</option>
+                <option value="chumbivilcas">Chumbivilcas</option>
+                <option value="espinar">Espinar</option>
+                <option value="paruro">Paruro</option>
+                <option value="paucartambo">Paucartambo</option>
+                <option value="quispicanchi">Quispicanchi</option>
+                <option value="apurimac">Apurímac</option>
+                <option value="madre-de-dios">Madre de Dios</option>
+                <option value="oxapampa">Oxapampa</option>
+                <option value="cieneguilla">Cieneguilla</option>
+                <option value="lunahuana">Lunahuaná</option>
+                <option value="pozuzo">Pozuzo</option>
+                <option value="huaylas">Callejón de Huaylas</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[9.5px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Tipo de Inmueble *</label>
+              <select id="ep_type" class="w-full bg-[#081810] border border-white/20 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]">
+                <option value="terreno">Terreno</option>
+                <option value="proyecto">Proyecto</option>
+                <option value="casa">Casa</option>
+                <option value="edificio">Edificio</option>
+                <option value="departamento">Departamento</option>
+                <option value="anticresis">Anticresis</option>
+                <option value="local-comercial">Local Comercial</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Precio Texto, Precio Numérico y Área -->
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-[9px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Precio Texto (USD) *</label>
+              <input id="ep_price" type="text" required placeholder="82,500 soles" class="w-full bg-[#081810] border border-white/20 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]" />
+            </div>
+            <div>
+              <label class="block text-[9px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Precio Numérico ($) *</label>
+              <input id="ep_price_num" type="number" step="any" required placeholder="82500" class="w-full bg-[#081810] border border-white/20 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]" />
+            </div>
+            <div>
+              <label class="block text-[9px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Superficie / Área *</label>
+              <input id="ep_area" type="text" required placeholder="500 m2" class="w-full bg-[#081810] border border-white/20 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]" />
+            </div>
+          </div>
+
+          <!-- Galería de Imágenes (Fotos 1-3 + Foto 4 Ver Plano) -->
+          <div class="p-3 rounded-2xl bg-[#081810] border border-white/10 space-y-2.5">
+            <div class="flex items-center justify-between flex-wrap gap-1">
+              <span class="font-bold uppercase tracking-wider text-[#f2ca50] text-[10px] flex items-center gap-1.5">
+                📷 Galería de Imágenes · Bucket INMOBILIARIA
+              </span>
+              <span class="text-[9.5px] text-slate-400">Pega URL o sube directo al Bucket</span>
+            </div>
+
+            <div>
+              <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">Foto 1 (Principal / Portada) *</label>
+              <div class="flex gap-1.5 items-center">
+                <input id="ep_image" type="text" placeholder="https://... o archivo.jpg" class="flex-1 min-w-0 bg-[#122b1c] border border-white/20 rounded-xl px-2.5 py-1.5 text-[11px] text-white focus:outline-none focus:border-[#d4af37]" />
+                <label class="cursor-pointer px-2.5 py-1.5 bg-[#d4af37]/20 hover:bg-[#d4af37] text-[#f2ca50] hover:text-[#241a00] rounded-xl text-[10px] font-bold flex items-center gap-1 border border-[#d4af37]/40 transition shrink-0">
+                  <span>☁️ Subir Foto</span>
+                  <input type="file" accept="image/*" class="hidden" onchange="uploadEditorPropPhoto(event, 'ep_image')" />
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">Foto 2 (Secundaria / Entorno)</label>
+              <div class="flex gap-1.5 items-center">
+                <input id="ep_image2" type="text" placeholder="https://... o archivo.jpg" class="flex-1 min-w-0 bg-[#122b1c] border border-white/20 rounded-xl px-2.5 py-1.5 text-[11px] text-white focus:outline-none focus:border-[#d4af37]" />
+                <label class="cursor-pointer px-2.5 py-1.5 bg-[#d4af37]/20 hover:bg-[#d4af37] text-[#f2ca50] hover:text-[#241a00] rounded-xl text-[10px] font-bold flex items-center gap-1 border border-[#d4af37]/40 transition shrink-0">
+                  <span>☁️ Subir Foto</span>
+                  <input type="file" accept="image/*" class="hidden" onchange="uploadEditorPropPhoto(event, 'ep_image2')" />
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">Foto 3 (Detalle / Vista Panorámica)</label>
+              <div class="flex gap-1.5 items-center">
+                <input id="ep_image3" type="text" placeholder="https://... o archivo.jpg" class="flex-1 min-w-0 bg-[#122b1c] border border-white/20 rounded-xl px-2.5 py-1.5 text-[11px] text-white focus:outline-none focus:border-[#d4af37]" />
+                <label class="cursor-pointer px-2.5 py-1.5 bg-[#d4af37]/20 hover:bg-[#d4af37] text-[#f2ca50] hover:text-[#241a00] rounded-xl text-[10px] font-bold flex items-center gap-1 border border-[#d4af37]/40 transition shrink-0">
+                  <span>☁️ Subir Foto</span>
+                  <input type="file" accept="image/*" class="hidden" onchange="uploadEditorPropPhoto(event, 'ep_image3')" />
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[10.5px] font-semibold text-emerald-300 mb-1">Foto 4 (Ver Plano)</label>
+              <div class="flex gap-1.5 items-center">
+                <input id="ep_image4_plano" type="text" placeholder="https://... URL del plano para botón VER PLANO" class="flex-1 min-w-0 bg-[#122b1c] border border-emerald-400/35 rounded-xl px-2.5 py-1.5 text-[11px] text-white focus:outline-none focus:border-[#d4af37]" />
+                <label class="cursor-pointer px-2.5 py-1.5 bg-[#d4af37]/20 hover:bg-[#d4af37] text-[#f2ca50] hover:text-[#241a00] rounded-xl text-[10px] font-bold flex items-center gap-1 border border-[#d4af37]/40 transition shrink-0">
+                  <span>☁️ Subir Foto</span>
+                  <input type="file" accept="image/*,.pdf" class="hidden" onchange="uploadEditorPropPhoto(event, 'ep_image4_plano')" />
+                </label>
+              </div>
+            </div>
+
+            <div id="ep_upload_status" class="hidden p-2 rounded-lg bg-amber-400/20 text-amber-300 text-[10.5px] font-bold"></div>
+          </div>
+
+          <!-- Característica 1 y Característica 2 -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[9.5px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Característica 1 (Documento Legal) *</label>
+              <select id="ep_feat1" class="w-full bg-[#081810] border border-white/20 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]">
+                <option value="Título SUNARP">Título SUNARP</option>
+                <option value="Minuta o Testimonio">Minuta o Testimonio</option>
+                <option value="Certificado de Posesión">Certificado de Posesión</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[9.5px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Característica 2 (Servicios / Estado)</label>
+              <input id="ep_feat2" type="text" placeholder="Ej. Turístico / Servicios Listos" class="w-full bg-[#081810] border border-white/20 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]" />
+            </div>
+          </div>
+
+          <!-- Descripción de la Propiedad (Sin Coordenadas GPS según indicación) -->
+          <div>
+            <label class="block text-[9.5px] font-bold uppercase tracking-wider text-[#d4af37] mb-1">Descripción de la Propiedad *</label>
+            <textarea id="ep_detailed_desc" rows="3" required placeholder="Detalles de zonificación, estado legal, accesos, clima y servicios..." class="w-full bg-[#081810] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#d4af37]"></textarea>
+          </div>
+
+          <!-- Botones Guardar / Cancelar -->
+          <div class="flex items-center gap-2 pt-1">
+            <button type="submit" class="flex-1 py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] uppercase tracking-wider transition shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-1.5 cursor-pointer">
+              <span>💾 GUARDAR PROPIEDAD EN SUPABASE</span>
+            </button>
+            <button type="button" onclick="syncPropEditTabUI(); showToast('Cambios descartados.');" class="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold transition cursor-pointer">
+              Cancelar
+            </button>
+          </div>
+        </form>
+      </div>
+
     </div>
   </aside>
+
+  <!-- MODAL DETALLES DE LA PROPIEDAD (DISEÑO VERDE/ORO TIPO DETALLES.JPG) -->
+  <div id="projectDetailsModal" onclick="if(event.target === this) closeProjectDetailsModal()" class="hidden fixed inset-0 z-[820] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-[#183824] border-2 border-[#d4af37]/70 rounded-3xl max-w-[430px] w-full overflow-hidden shadow-2xl relative text-white max-h-[92vh] flex flex-col">
+      <!-- Carrusel superior de fotos -->
+      <div class="relative h-56 sm:h-64 w-full bg-[#0b1f13] shrink-0 overflow-hidden group">
+        <img id="detCarouselImg" src="" alt="Vista de la propiedad" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='assets/cabana-bosque.jpg';}" class="w-full h-full object-cover transition-all duration-300" />
+        <div class="absolute inset-0 bg-gradient-to-t from-[#183824] via-black/15 to-black/35 pointer-events-none"></div>
+
+        <!-- Píldora ubicación superior izquierda -->
+        <div class="absolute top-3 left-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#132c1d]/90 border border-[#d4af37]/40 text-[#f2ca50] text-[10.5px] font-black uppercase tracking-wider shadow-lg backdrop-blur-sm max-w-[75%]">
+          <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+          <span id="detLocationPill" class="truncate">CUSCO</span>
+        </div>
+
+        <!-- Botón cerrar superior derecho -->
+        <button onclick="closeProjectDetailsModal()" type="button" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 hover:bg-black/85 border border-white/20 text-white flex items-center justify-center transition cursor-pointer shadow-lg" title="Cerrar detalles">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+
+        <!-- Flechas carrusel -->
+        <button onclick="prevDetSlide()" id="btnDetPrev" type="button" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/55 hover:bg-[#e9c349] text-white hover:text-black flex items-center justify-center border border-white/20 transition cursor-pointer">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+        <button onclick="nextDetSlide()" id="btnDetNext" type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/55 hover:bg-[#e9c349] text-white hover:text-black flex items-center justify-center border border-white/20 transition cursor-pointer">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </button>
+
+        <!-- Fila inferior sobre imagen: Precio | Indicadores | Área -->
+        <div class="absolute bottom-2.5 left-3.5 right-3.5 flex items-end justify-between gap-2">
+          <div id="detPriceText" class="text-xl sm:text-2xl font-black text-[#f2ca50] tracking-tight drop-shadow-md leading-none">
+            A consultar
+          </div>
+          <div id="detCarouselDots" class="flex items-center gap-1.5 pb-1">
+            <!-- Barras generadas dinámicamente -->
+          </div>
+          <div id="detAreaText" class="px-3 py-1 rounded-lg bg-[#1c3d28]/95 border border-[#d4af37]/35 text-xs font-extrabold text-white shadow-md shrink-0">
+            -- m²
+          </div>
+        </div>
+      </div>
+
+      <!-- Cuerpo de detalles -->
+      <div class="p-4 sm:p-5 space-y-3.5 overflow-y-auto custom-scroll">
+        <!-- Título + Badge Tipo -->
+        <div class="flex items-center justify-between gap-2.5">
+          <h3 id="detTitle" class="text-lg sm:text-xl font-black uppercase text-[#f2ca50] tracking-tight leading-snug">
+            PROYECTO
+          </h3>
+          <span id="detTypeBadge" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/45 text-emerald-300 text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+            TERRENO
+          </span>
+        </div>
+
+        <!-- Características legales y servicios -->
+        <div class="rounded-xl bg-[#102819] border border-white/10 px-3.5 py-2.5 grid grid-cols-2 gap-3 text-xs font-bold text-slate-100">
+          <div class="flex items-center gap-2 min-w-0">
+            <svg class="w-4 h-4 text-[#f2ca50] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2l2.4 2.4 3.4-.3 1 3.2 2.9 1.7-1.2 3.1 1.2 3.1-2.9 1.7-1 3.2-3.4-.3L12 22l-2.4-2.4-3.4.3-1-3.2-2.9-1.7 1.2-3.1-1.2-3.1 2.9-1.7 1-3.2 3.4.3L12 2z"></path><polyline points="9 12 11 14 15 10"></polyline></svg>
+            <span id="detFeat1" class="truncate">Título SUNARP</span>
+          </div>
+          <div class="flex items-center gap-2 min-w-0">
+            <svg class="w-4 h-4 text-[#f2ca50] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+            <span id="detFeat2" class="truncate">Servicios Listos</span>
+          </div>
+        </div>
+
+        <!-- Descripción -->
+        <div>
+          <label class="block text-[10px] font-extrabold uppercase tracking-wider text-[#f2ca50] mb-1.5">
+            Descripción de la Propiedad *
+          </label>
+          <div id="detDesc" class="rounded-xl bg-[#112a1a] border border-white/15 p-3 text-xs text-slate-100 leading-relaxed max-h-28 overflow-y-auto custom-scroll whitespace-pre-line">
+            Sin descripción registrada.
+          </div>
+        </div>
+
+        <!-- Botones WHATSAPP y VER PLANO -->
+        <div class="flex items-center gap-2.5 pt-1">
+          <button onclick="openDetailsWhatsApp()" type="button" class="flex-[1.35] py-2.5 px-4 rounded-xl bg-[#e9c349] hover:bg-[#f2ca50] text-[#1f1700] font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition active:scale-98 cursor-pointer">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><line x1="8" y1="9" x2="16" y2="9"></line><line x1="8" y1="13" x2="13" y2="13"></line></svg>
+            <span>WHATSAPP</span>
+          </button>
+          <button onclick="openDetailsPlano()" id="btnDetVerPlano" type="button" class="flex-1 py-2.5 px-4 rounded-xl bg-[#e9c349] hover:bg-[#f2ca50] text-white font-black text-xs uppercase tracking-wider flex items-center justify-center shadow-lg transition active:scale-98 cursor-pointer" style="text-shadow: 0 1px 2px rgba(0,0,0,0.45);">
+            VER PLANO
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VISOR FULLSCREEN PARA "VER PLANO" (FOTO 4) -->
+  <div id="projectPlanoViewerModal" onclick="if(event.target === this) closeDetailsPlano()" class="hidden fixed inset-0 z-[860] bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
+    <div class="bg-[#0e2216] border border-[#d4af37]/60 rounded-3xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 bg-[#08150d]">
+        <div class="min-w-0">
+          <h4 id="planoViewerTitle" class="text-xs sm:text-sm font-black text-[#f2ca50] truncate uppercase">Plano de la Propiedad</h4>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <a id="planoViewerOpenNewTab" href="#" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-100 transition">
+            Abrir original ↗
+          </a>
+          <button onclick="closeDetailsPlano()" type="button" class="p-1.5 rounded-xl bg-white/10 hover:bg-rose-500/80 text-white transition cursor-pointer" title="Cerrar plano">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+      </div>
+      <div class="flex-1 overflow-auto p-3 flex items-center justify-center bg-black/60 min-h-[300px]">
+        <img id="planoViewerImg" src="" alt="Plano de propiedad" class="max-w-full max-h-[76vh] object-contain rounded-xl shadow-2xl" />
+        <iframe id="planoViewerFrame" src="" class="hidden w-full h-[76vh] rounded-xl bg-white"></iframe>
+      </div>
+    </div>
+  </div>
 
   <!-- MODAL DE CONFIRMACIÓN PARA ELIMINAR PROYECTO -->
   <div id="deleteProjectConfirmModal" class="hidden fixed inset-0 z-[950] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1358,6 +1656,20 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       return {
         id: 'proj-fortunato',
         nombre: 'Proyecto Fortunato',
+        title: 'Proyecto Fortunato',
+        location: 'Huaypo, Cusco',
+        locationKey: 'maras',
+        type: 'terreno',
+        price: 'S/. 28,000',
+        priceNum: 28000,
+        area: '200 m²',
+        image: DEFAULT_PLAN_URL,
+        image2: '',
+        image3: '',
+        foto4: DEFAULT_PLAN_URL,
+        feat1Text: 'Título SUNARP',
+        feat2Text: 'Servicios Listos',
+        detailedDesc: 'Lotización georreferenciada en Laguna Huaypo con acceso vehicular y asesoría legal garantizada por Agencia NOVA.',
         lat: DEFAULT_LAT,
         lng: DEFAULT_LNG,
         plano_url: DEFAULT_PLAN_URL,
@@ -1374,6 +1686,20 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         custom_texts: [],
         updated_at: new Date().toISOString()
       };
+    }
+
+    function resolvePropMediaUrl(rawPath, fallback = '') {
+      if (!rawPath || typeof rawPath !== 'string') return fallback;
+      const trimmed = rawPath.trim();
+      if (!trimmed) return fallback;
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('data:') || trimmed.startsWith('assets/')) {
+        return trimmed;
+      }
+      const cfg = typeof getSupabaseConfig === 'function' ? getSupabaseConfig() : { url: DEFAULT_SUPABASE_URL };
+      const baseUrl = (cfg.url || DEFAULT_SUPABASE_URL).trim().replace(/\/+$/, '');
+      const bucket = DEFAULT_SUPABASE_BUCKET || 'INMOBILIARIA';
+      const cleanPath = trimmed.replace(/^\/+/, '');
+      return `${baseUrl}/storage/v1/object/public/${bucket}/${cleanPath}`;
     }
 
     function isExcludedProject(p) {
@@ -3214,13 +3540,13 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
     function switchEditorTab(tabNum) {
       activeEditorTab = tabNum;
-      [1, 2, 3].forEach(n => {
+      [1, 2, 3, 4].forEach(n => {
         const panel = document.getElementById(`editorTab${n}`);
         const btn = document.getElementById(`tabBtn${n}`);
         if (!panel || !btn) return;
         if (n === tabNum) {
           panel.classList.remove('hidden');
-          btn.className = 'py-2 px-1 rounded-xl bg-amber-400 text-slate-950 transition text-center';
+          btn.className = 'py-2 px-1 rounded-xl bg-amber-400 text-slate-950 transition text-center shadow';
         } else {
           panel.classList.add('hidden');
           btn.className = 'py-2 px-1 rounded-xl text-slate-300 hover:bg-white/10 transition text-center';
@@ -3229,6 +3555,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       if (tabNum === 3) {
         renderEditorTextsList();
         renderEditorLinesList();
+      } else if (tabNum === 4) {
+        syncPropEditTabUI();
       }
       rebuildEditorHandles();
     }
@@ -3254,6 +3582,302 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       document.getElementById('calcoOpacityVal').textContent = `${Math.round(op * 100)}%`;
       document.getElementById('chkShowCalco').checked = showCalco;
       updatePlanPreviewUI();
+      syncPropEditTabUI();
+    }
+
+    function syncPropEditTabUI() {
+      if (!currentProject) return;
+      const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val != null ? String(val) : '';
+      };
+      setVal('ep_title', currentProject.nombre || currentProject.title || '');
+      setVal('ep_location', currentProject.location || '');
+
+      const locKeySel = document.getElementById('ep_location_key');
+      if (locKeySel) {
+        const rawLk = String(currentProject.locationKey || 'cusco').trim().toLowerCase().replace(/\s+/g, '-');
+        locKeySel.value = rawLk;
+        if (!locKeySel.value) locKeySel.value = 'cusco';
+      }
+
+      const typeSel = document.getElementById('ep_type');
+      if (typeSel) {
+        const rawType = String(currentProject.type || 'terreno').trim().toLowerCase().replace(/\s+/g, '-');
+        typeSel.value = rawType;
+        if (!typeSel.value) typeSel.value = 'terreno';
+      }
+
+      setVal('ep_price', currentProject.price || '');
+      setVal('ep_price_num', currentProject.priceNum ?? 0);
+      setVal('ep_area', currentProject.area || '');
+      setVal('ep_image', currentProject.image || '');
+      setVal('ep_image2', currentProject.image2 || '');
+      setVal('ep_image3', currentProject.image3 || '');
+      setVal('ep_image4_plano', currentProject.foto4 || '');
+
+      const feat1Sel = document.getElementById('ep_feat1');
+      if (feat1Sel) {
+        feat1Sel.value = currentProject.feat1Text || 'Título SUNARP';
+        if (!feat1Sel.value) feat1Sel.value = 'Título SUNARP';
+      }
+
+      setVal('ep_feat2', currentProject.feat2Text || '');
+      const cleanDesc = String(currentProject.detailedDesc || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
+      setVal('ep_detailed_desc', cleanDesc);
+    }
+
+    async function uploadEditorPropPhoto(event, targetInputId) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      const statusEl = document.getElementById('ep_upload_status');
+      if (statusEl) {
+        statusEl.classList.remove('hidden');
+        statusEl.textContent = `Subiendo "${file.name}" al Bucket INMOBILIARIA...`;
+      }
+
+      try {
+        const cfg = getSupabaseConfig();
+        const baseUrl = (cfg.url || DEFAULT_SUPABASE_URL).trim().replace(/\/+$/, '');
+        const anonKey = (cfg.key || DEFAULT_SUPABASE_KEY).trim();
+        const bucket = DEFAULT_SUPABASE_BUCKET || 'INMOBILIARIA';
+        const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+        const cleanName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${ext}`;
+        const storagePath = `fotos/${cleanName}`;
+        const uploadEndpoint = `${baseUrl}/storage/v1/object/${bucket}/${storagePath}`;
+
+        const res = await fetch(uploadEndpoint, {
+          method: 'POST',
+          headers: {
+            'apikey': anonKey,
+            'Authorization': `Bearer ${anonKey}`,
+            'Content-Type': file.type || 'image/jpeg',
+            'x-upsert': 'true'
+          },
+          body: file
+        });
+
+        if (res.ok) {
+          const publicUrl = `${baseUrl}/storage/v1/object/public/${bucket}/${storagePath}`;
+          const input = document.getElementById(targetInputId);
+          if (input) input.value = publicUrl;
+          if (statusEl) {
+            statusEl.textContent = `✅ Archivo subido al Bucket: ${storagePath}`;
+            setTimeout(() => statusEl.classList.add('hidden'), 4000);
+          }
+          showToast('✅ Imagen subida correctamente.');
+        } else {
+          const errData = await res.text();
+          throw new Error(errData || `Estado ${res.status}`);
+        }
+      } catch (err) {
+        console.warn('[Editor Bucket Upload Error]', err);
+        if (statusEl) {
+          statusEl.textContent = `⚠️ No se pudo subir directo: ${err.message}. Puedes pegar la URL manualmente.`;
+        }
+      }
+    }
+
+    async function saveTab4PropertyToSupabase() {
+      if (!currentProject) {
+        showToast('No hay ningún proyecto activo seleccionado.');
+        return;
+      }
+      const getVal = (id) => {
+        const el = document.getElementById(id);
+        return el ? el.value.trim() : '';
+      };
+
+      const title = getVal('ep_title') || currentProject.nombre || 'Propiedad';
+      const location = getVal('ep_location') || 'Cusco, Perú';
+      const locationKey = getVal('ep_location_key') || 'cusco';
+      const type = getVal('ep_type') || 'terreno';
+      const price = getVal('ep_price') || 'A consultar';
+      const priceNum = parseFloat(getVal('ep_price_num')) || 0;
+      const area = getVal('ep_area') || '-- m²';
+      const image = resolvePropMediaUrl(getVal('ep_image'), '');
+      const image2 = resolvePropMediaUrl(getVal('ep_image2'), '');
+      const image3 = resolvePropMediaUrl(getVal('ep_image3'), '');
+      const foto4 = resolvePropMediaUrl(getVal('ep_image4_plano'), '');
+      const feat1Text = getVal('ep_feat1') || 'Título SUNARP';
+      const feat2Text = getVal('ep_feat2') || 'Servicios Listos';
+      const detailedDesc = getVal('ep_detailed_desc');
+
+      currentProject.nombre = title;
+      currentProject.title = title;
+      currentProject.location = location;
+      currentProject.locationKey = locationKey;
+      currentProject.type = type;
+      currentProject.price = price;
+      currentProject.priceNum = priceNum;
+      currentProject.area = area;
+      currentProject.image = image;
+      currentProject.image2 = image2;
+      currentProject.image3 = image3;
+      currentProject.foto4 = foto4;
+      currentProject.feat1Text = feat1Text;
+      currentProject.feat2Text = feat2Text;
+      currentProject.detailedDesc = detailedDesc;
+      currentProject.updated_at = new Date().toISOString();
+
+      saveProjectsLocal();
+      syncProjectFormUI();
+      renderAllProjectsAndLots();
+      renderProjectsSidebar();
+      updateHudCounters();
+      await saveToSupabase();
+    }
+
+    // =========================================================================
+    // VENTANA DETALLES DE LA PROPIEDAD & VISOR "VER PLANO" (FOTO 4)
+    // =========================================================================
+    let detCarouselImages = [];
+    let detCarouselIdx = 0;
+
+    function openProjectDetailsModal(projId = null) {
+      const targetProj = projId ? projects.find(p => p.id === projId) : currentProject;
+      if (!targetProj) {
+        showToast('Selecciona primero un proyecto.');
+        return;
+      }
+      if (isProjectsDropdownOpen) toggleProjectsDropdown(false);
+
+      const modal = document.getElementById('projectDetailsModal');
+      if (!modal) return;
+
+      const locEl = document.getElementById('detLocationPill');
+      const priceEl = document.getElementById('detPriceText');
+      const areaEl = document.getElementById('detAreaText');
+      const titleEl = document.getElementById('detTitle');
+      const typeEl = document.getElementById('detTypeBadge');
+      const feat1El = document.getElementById('detFeat1');
+      const feat2El = document.getElementById('detFeat2');
+      const descEl = document.getElementById('detDesc');
+
+      if (locEl) locEl.textContent = (targetProj.location || targetProj.locationKey || 'Cusco').toUpperCase();
+      if (priceEl) {
+        const fallbackPrice = targetProj.priceNum > 0 ? `$${Number(targetProj.priceNum).toLocaleString('en-US')} USD` : 'A consultar';
+        priceEl.textContent = targetProj.price || fallbackPrice;
+      }
+      if (areaEl) areaEl.textContent = targetProj.area || '-- m²';
+      if (titleEl) titleEl.textContent = (targetProj.nombre || targetProj.title || 'Propiedad').toUpperCase();
+      if (typeEl) typeEl.textContent = (targetProj.type || 'TERRENO').toUpperCase();
+      if (feat1El) feat1El.textContent = targetProj.feat1Text || 'Título SUNARP';
+      if (feat2El) feat2El.textContent = targetProj.feat2Text || 'Servicios Listos';
+      if (descEl) {
+        const cleanDesc = String(targetProj.detailedDesc || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
+        descEl.textContent = cleanDesc || 'Propiedad georreferenciada con asesoría legal integral garantizada por Agencia NOVA.';
+      }
+
+      detCarouselImages = [
+        resolvePropMediaUrl(targetProj.image, ''),
+        resolvePropMediaUrl(targetProj.image2, ''),
+        resolvePropMediaUrl(targetProj.image3, '')
+      ].filter(Boolean);
+
+      if (detCarouselImages.length === 0) {
+        detCarouselImages = [resolvePropMediaUrl(targetProj.foto4 || targetProj.plano_url, 'assets/cabana-bosque.jpg')];
+      }
+
+      setDetSlide(0);
+      modal.dataset.projectId = targetProj.id;
+      modal.classList.remove('hidden');
+    }
+
+    function closeProjectDetailsModal() {
+      const modal = document.getElementById('projectDetailsModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function setDetSlide(idx) {
+      if (!detCarouselImages.length) return;
+      detCarouselIdx = ((idx % detCarouselImages.length) + detCarouselImages.length) % detCarouselImages.length;
+      const img = document.getElementById('detCarouselImg');
+      if (img) {
+        delete img.dataset.fb;
+        img.src = detCarouselImages[detCarouselIdx];
+      }
+      const prevBtn = document.getElementById('btnDetPrev');
+      const nextBtn = document.getElementById('btnDetNext');
+      if (prevBtn) prevBtn.classList.toggle('hidden', detCarouselImages.length <= 1);
+      if (nextBtn) nextBtn.classList.toggle('hidden', detCarouselImages.length <= 1);
+
+      const dots = document.getElementById('detCarouselDots');
+      if (dots) {
+        dots.innerHTML = detCarouselImages.map((_, i) => `
+          <button type="button" onclick="setDetSlide(${i})" class="h-1.5 rounded-full transition-all cursor-pointer ${i === detCarouselIdx ? 'w-5 bg-[#f2ca50]' : 'w-3 bg-white/45 hover:bg-white/75'}" title="Foto ${i + 1}"></button>
+        `).join('');
+      }
+    }
+
+    function prevDetSlide() {
+      setDetSlide(detCarouselIdx - 1);
+    }
+
+    function nextDetSlide() {
+      setDetSlide(detCarouselIdx + 1);
+    }
+
+    function openDetailsWhatsApp() {
+      const modal = document.getElementById('projectDetailsModal');
+      const pid = modal ? modal.dataset.projectId : null;
+      const proj = (pid && projects.find(p => p.id === pid)) || currentProject;
+      const phone = '51948301540';
+      const title = proj ? (proj.nombre || proj.title || 'Propiedad') : 'Propiedad';
+      const loc = proj && proj.location ? ` (${proj.location})` : '';
+      const msg = `Hola Agencia NOVA, solicito más información sobre la propiedad: ${title}${loc}.`;
+      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+    }
+
+    function openDetailsPlano() {
+      const modal = document.getElementById('projectDetailsModal');
+      const pid = modal ? modal.dataset.projectId : null;
+      const proj = (pid && projects.find(p => p.id === pid)) || currentProject;
+      if (!proj) return;
+
+      const rawUrl = proj.foto4 || proj.plano_ver_url || proj.plano_url || '';
+      const resolvedUrl = resolvePropMediaUrl(rawUrl, '');
+      if (!resolvedUrl) {
+        showToast('⚠️ Esta propiedad aún no tiene plano cargado en Foto 4 (Ver Plano).');
+        return;
+      }
+
+      const viewer = document.getElementById('projectPlanoViewerModal');
+      const titleEl = document.getElementById('planoViewerTitle');
+      const openLink = document.getElementById('planoViewerOpenNewTab');
+      const imgEl = document.getElementById('planoViewerImg');
+      const frameEl = document.getElementById('planoViewerFrame');
+
+      if (titleEl) titleEl.textContent = `Plano · ${(proj.nombre || proj.title || 'Propiedad')}`;
+      if (openLink) openLink.href = resolvedUrl;
+
+      const isPdf = /\.pdf(\?|$)/i.test(resolvedUrl);
+      if (isPdf) {
+        if (imgEl) imgEl.classList.add('hidden');
+        if (frameEl) {
+          frameEl.src = resolvedUrl;
+          frameEl.classList.remove('hidden');
+        }
+      } else {
+        if (frameEl) {
+          frameEl.classList.add('hidden');
+          frameEl.src = '';
+        }
+        if (imgEl) {
+          imgEl.src = resolvedUrl;
+          imgEl.classList.remove('hidden');
+        }
+      }
+
+      if (viewer) viewer.classList.remove('hidden');
+    }
+
+    function closeDetailsPlano() {
+      const viewer = document.getElementById('projectPlanoViewerModal');
+      const frameEl = document.getElementById('planoViewerFrame');
+      if (frameEl) frameEl.src = '';
+      if (viewer) viewer.classList.add('hidden');
     }
 
     function createNewProject() {
@@ -3262,6 +3886,20 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       const newProj = {
         id: 'proj-' + Date.now(),
         nombre: `Nuevo Proyecto ${idx}`,
+        title: `Nuevo Proyecto ${idx}`,
+        location: 'Cusco, Perú',
+        locationKey: 'cusco',
+        type: 'terreno',
+        price: 'A consultar',
+        priceNum: 0,
+        area: '-- m²',
+        image: '',
+        image2: '',
+        image3: '',
+        foto4: '',
+        feat1Text: 'Título SUNARP',
+        feat2Text: 'Servicios Listos',
+        detailedDesc: '',
         lat: Number(center.lat.toFixed(6)),
         lng: Number(center.lng.toFixed(6)),
         plano_url: '',
@@ -5798,12 +6436,16 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         showToast('Guardando en Supabase...');
         const rows = projects.map(p => {
           const coordsStr = `${Number(p.lat).toFixed(6)}, ${Number(p.lng).toFixed(6)}`;
+          const cleanDesc = String(p.detailedDesc || 'Propiedad georreferenciada con lotización interactiva y asesoría legal garantizada por Agencia NOVA.')
+            .replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '')
+            .trim();
           const metadataPayload = {
             calco_config: p.calco_config || {},
             lotes: p.lotes || [],
             custom_lines: p.custom_lines || [],
             custom_texts: p.custom_texts || [],
-            plano_url: p.plano_url || ''
+            plano_url: p.plano_url || '',
+            foto4: p.foto4 || ''
           };
           const metaJson = JSON.stringify(metadataPayload);
 
@@ -5815,9 +6457,15 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             location_key: p.locationKey || 'maras',
             type: p.type || 'terreno',
             price: p.price || (p.lotes && p.lotes.length ? `S/ ${p.lotes[0].price || 25000}` : 'A consultar'),
-            price_num: p.priceNum || (p.lotes && p.lotes.length ? Number(p.lotes[0].price || 25000) : 0),
+            price_num: Number(p.priceNum || (p.lotes && p.lotes.length ? Number(p.lotes[0].price || 25000) : 0)) || 0,
             area: p.area || '1,000 m²',
-            image: p.image || p.plano_url || DEFAULT_PLAN_URL,
+            image: resolvePropMediaUrl(p.image || p.plano_url || DEFAULT_PLAN_URL),
+            image2: resolvePropMediaUrl(p.image2 || '', '') || null,
+            image3: resolvePropMediaUrl(p.image3 || '', '') || null,
+            feat1_icon: 'verified',
+            feat1_text: p.feat1Text || 'Título SUNARP',
+            feat2_icon: 'bolt',
+            feat2_text: p.feat2Text || 'Servicios Listos',
             coords: coordsStr,
             ubicacion_gps: coordsStr,
             lat: Number(p.lat),
@@ -5834,7 +6482,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             custom_lines: p.custom_lines || [],
             custom_texts: p.custom_texts || [],
             lot_data_json: metaJson,
-            detailed_desc: `Propiedad georreferenciada con lotización interactiva y asesoría legal garantizada por Agencia NOVA.\n<!--NOVA_DATA:${metaJson}-->`,
+            detailed_desc: `${cleanDesc}\n<!--NOVA_DATA:${metaJson}-->`,
             updated_at: new Date().toISOString()
           };
         });
@@ -5856,6 +6504,12 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             price_num: r.price_num,
             area: r.area,
             image: r.image,
+            image2: r.image2,
+            image3: r.image3,
+            feat1_icon: r.feat1_icon,
+            feat1_text: r.feat1_text,
+            feat2_icon: r.feat2_icon,
+            feat2_text: r.feat2_text,
             coords: r.coords,
             map_zoom: r.map_zoom,
             detailed_desc: r.detailed_desc
@@ -5907,9 +6561,18 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           const id = String(r.id || `prop-${idx + 1}`);
           const nombre = String(r.nombre || r.title || r.titulo || `Propiedad #${idx + 1}`);
           const location = String(r.location || r.ubicacion || 'Cusco, Perú');
+          const locationKey = String(r.location_key || r.locationKey || 'cusco').toLowerCase();
+          const type = String(r.type || r.tipo || 'terreno').toLowerCase();
           const price = String(r.price || r.precio || '');
+          const priceNum = Number(r.price_num ?? r.priceNum ?? 0) || 0;
           const area = String(r.area || r.superficie || '');
-          const image = r.image || r.imagen || '';
+          const image = resolvePropMediaUrl(r.image || r.imagen || '', '');
+          const image2 = resolvePropMediaUrl(r.image2 || r.imagen2 || '', '');
+          const image3 = resolvePropMediaUrl(r.image3 || r.imagen3 || '', '');
+          const feat1Text = String(r.feat1_text || r.feat1Text || 'Título SUNARP');
+          const feat2Text = String(r.feat2_text || r.feat2Text || 'Servicios Listos');
+          const detailedDesc = String(r.detailed_desc || r.detailedDesc || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
+          let foto4 = resolvePropMediaUrl(r.foto4 || r.plano_ver_url || '', '');
 
           // Coordenadas con alta precisión
           let lat = Number(r.lat);
@@ -5965,22 +6628,33 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                 if (!custom_lines.length && Array.isArray(parsed.custom_lines)) custom_lines = parsed.custom_lines;
                 if (!custom_texts.length && Array.isArray(parsed.custom_texts)) custom_texts = parsed.custom_texts;
                 if (parsed.calco_config) calco_config = parsed.calco_config;
+                if (!foto4 && parsed.foto4) foto4 = resolvePropMediaUrl(parsed.foto4, '');
               }
             } catch (e) {
               console.warn(`[Supabase] Error parseando lot_data_json para ${id}:`, e);
             }
           }
 
-          // Respaldo de metadatos si estaban guardados en detailed_desc
-          if ((!lotes.length || !custom_lines.length || !custom_texts.length) && r.detailed_desc && r.detailed_desc.includes('<!--NOVA_DATA:')) {
+          // Respaldo de metadatos si estaban guardados en detailed_desc (JSON o Base64)
+          if (r.detailed_desc && r.detailed_desc.includes('<!--NOVA_DATA:')) {
             try {
               const match = r.detailed_desc.match(/<!--NOVA_DATA:([\s\S]*?)-->/);
               if (match && match[1]) {
-                const meta = JSON.parse(match[1]);
-                if (Array.isArray(meta.lotes) && meta.lotes.length && !lotes.length) lotes = meta.lotes;
-                if (Array.isArray(meta.custom_lines) && meta.custom_lines.length && !custom_lines.length) custom_lines = meta.custom_lines;
-                if (Array.isArray(meta.custom_texts) && meta.custom_texts.length && !custom_texts.length) custom_texts = meta.custom_texts;
-                if (meta.calco_config) calco_config = meta.calco_config;
+                let meta = null;
+                try {
+                  meta = JSON.parse(match[1]);
+                } catch (e1) {
+                  try {
+                    meta = JSON.parse(decodeURIComponent(escape(atob(match[1]))));
+                  } catch (e2) {}
+                }
+                if (meta && typeof meta === 'object') {
+                  if (Array.isArray(meta.lotes) && meta.lotes.length && !lotes.length) lotes = meta.lotes;
+                  if (Array.isArray(meta.custom_lines) && meta.custom_lines.length && !custom_lines.length) custom_lines = meta.custom_lines;
+                  if (Array.isArray(meta.custom_texts) && meta.custom_texts.length && !custom_texts.length) custom_texts = meta.custom_texts;
+                  if (meta.calco_config || meta.calco) calco_config = meta.calco_config || meta.calco;
+                  if (!foto4 && meta.foto4) foto4 = resolvePropMediaUrl(meta.foto4, '');
+                }
               }
             } catch (e) {}
           }
@@ -6004,9 +6678,18 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             nombre,
             title: nombre,
             location,
+            locationKey,
+            type,
             price,
+            priceNum,
             area,
             image,
+            image2,
+            image3,
+            foto4,
+            feat1Text,
+            feat2Text,
+            detailedDesc,
             lat,
             lng,
             coords: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
