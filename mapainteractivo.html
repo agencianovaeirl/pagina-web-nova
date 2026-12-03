@@ -1413,6 +1413,20 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     </button>
   </div>
 
+  <!-- ALERTA FLOTANTE CUANDO SUPABASE NO TIENE COLUMNAS PARA POLÍGONOS -->
+  <div id="floatingSchemaAlert" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-[605] w-[92vw] max-w-[460px] glass-panel rounded-2xl px-3.5 py-2.5 border border-amber-400/55 bg-slate-950/92 shadow-2xl flex items-center justify-between gap-2.5">
+    <div class="min-w-0">
+      <div class="text-[11px] font-black text-amber-300 flex items-center gap-1.5">
+        <span>⚠️ Supabase sin columnas para Polígonos</span>
+      </div>
+      <p class="text-[10px] text-slate-300 leading-snug">Tu tabla <code>nova_propiedades</code> aún no guarda polígonos en la nube. Ejecuta el SQL para activarlo.</p>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button onclick="openSupabaseModal()" type="button" class="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10.5px] transition cursor-pointer whitespace-nowrap">Ver SQL</button>
+      <button onclick="document.getElementById('floatingSchemaAlert').classList.add('hidden')" type="button" class="w-7 h-7 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer" title="Ocultar aviso">✕</button>
+    </div>
+  </div>
+
 <!-- 8. NOTIFICACIONES TOAST (SIN alert/confirm) -->
   <div id="toastBox" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-[100000] pointer-events-none opacity-0 transition-opacity duration-300">
     <div id="toastText" class="glass-panel rounded-2xl px-4 py-2.5 text-xs font-bold text-white border-sky-400/40"></div>
@@ -1836,11 +1850,16 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         // 2. Escanear todas las llaves relacionadas en localStorage por si quedó respaldo en otra versión
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (!k || k === BACKUP_LOTES_KEY || (!k.includes('nova') && !k.includes('proyect'))) continue;
-          const raw = localStorage.getItem(k);
-          if (!raw || raw.length < 3 || raw[0] !== '[') continue;
+          if (!k || k === BACKUP_LOTES_KEY || (!k.includes('nova') && !k.includes('proyect') && !k.includes('terreno') && !k.includes('lot'))) continue;
+          const raw = (localStorage.getItem(k) || '').trim();
+          if (!raw || raw.length < 3 || (raw[0] !== '[' && raw[0] !== '{')) continue;
           try {
-            absorb(JSON.parse(raw));
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) absorb(parsed);
+            else if (parsed && typeof parsed === 'object') {
+              if (Array.isArray(parsed.projects)) absorb(parsed.projects);
+              else absorb(Object.values(parsed));
+            }
           } catch (e) {}
         }
       } catch (err) {}
@@ -2825,6 +2844,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       renderAllProjectsAndLots();
 
       // Ocultar controles superiores para despejar la vista de navegación
+      const floatSchema = document.getElementById('floatingSchemaAlert');
+      if (floatSchema) floatSchema.classList.add('hidden');
       const topFilters = document.getElementById('topFiltersBar');
       if (topFilters) topFilters.classList.add('hidden');
       const projWrap = document.getElementById('projectsDropdownWrap');
@@ -3443,6 +3464,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       updateVisibilityButtonState();
       renderAllProjectsAndLots();
       renderProjectsSidebar();
+      updateSupabaseMissingSchemaAlert(supabaseMissingSchemaCols);
       if (shouldFly) flyToProject(currentProject);
     }
 
@@ -6847,6 +6869,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       const listEl = document.getElementById('ep_missing_cols_list');
       const sbBanner = document.getElementById('sbMissingColsBanner');
       const sbText = document.getElementById('sbMissingColsText');
+      const floatAlert = document.getElementById('floatingSchemaAlert');
 
       if (supabaseMissingSchemaCols.length > 0) {
         const joined = supabaseMissingSchemaCols.join(', ');
@@ -6854,9 +6877,19 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         if (listEl) listEl.textContent = joined;
         if (sbBanner) sbBanner.classList.remove('hidden');
         if (sbText) sbText.textContent = joined;
+        const missingPolygonsCols = supabaseMissingSchemaCols.includes('lotes') && supabaseMissingSchemaCols.includes('lot_data_json');
+        const curLotsCount = (currentProject && Array.isArray(currentProject.lotes)) ? currentProject.lotes.length : 0;
+        if (floatAlert) {
+          if (missingPolygonsCols && curLotsCount === 0 && !isNavigatingMode) {
+            floatAlert.classList.remove('hidden');
+          } else {
+            floatAlert.classList.add('hidden');
+          }
+        }
       } else {
         if (alertEl) alertEl.classList.add('hidden');
         if (sbBanner) sbBanner.classList.add('hidden');
+        if (floatAlert) floatAlert.classList.add('hidden');
       }
     }
 
@@ -7081,6 +7114,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         renderEditorTextsList();
         renderEditorLinesList();
         updateHudCounters();
+        updateSupabaseMissingSchemaAlert(supabaseMissingSchemaCols);
         flyToProject(currentProject);
 
         const badge = document.getElementById('badgeDbState');

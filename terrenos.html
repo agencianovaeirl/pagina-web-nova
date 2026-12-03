@@ -2208,9 +2208,22 @@ CREATE POLICY "Escritura publica nova_propiedades" ON public.nova_propiedades FO
                 }
 
                 if (Array.isArray(data) && data.length > 0) {
+                    const prevLocalMap = new Map((getProperties() || []).map(p => [String(p.id), p]));
                     const normalized = data
                         .map((row, idx) => normalizeSupabaseProperty(row, idx))
-                        .filter(Boolean);
+                        .filter(Boolean)
+                        .map(item => {
+                            const prev = prevLocalMap.get(String(item.id));
+                            if (!prev) return item;
+                            return {
+                                ...item,
+                                detailedDesc: item.detailedDesc || prev.detailedDesc || '',
+                                foto4: item.foto4 || prev.foto4 || '',
+                                lotizacionImg: item.lotizacionImg || prev.lotizacionImg || '',
+                                lotDataJson: (item.lotDataJson && item.lotDataJson.trim().length > 2) ? item.lotDataJson : (prev.lotDataJson || ''),
+                                isLotizacion: Boolean(item.isLotizacion || prev.isLotizacion)
+                            };
+                        });
 
                     if (normalized.length > 0) {
                         // Sincronizar variable global si existe (compatibilidad con móviles)
