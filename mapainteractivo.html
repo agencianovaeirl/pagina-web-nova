@@ -3861,10 +3861,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             type: proj.type || arr[idx].type,
             price: proj.price || arr[idx].price,
             area: proj.area || arr[idx].area,
-            image1: proj.image1 || proj.image || arr[idx].image1 || arr[idx].image || '',
-            image2: proj.image2 || '',
-            image3: proj.image3 || '',
-            image4: proj.image4 || proj.foto4 || arr[idx].image4 || arr[idx].foto4 || '',
+            image1: proj.image1 ?? proj.image ?? '',
+            image2: proj.image2 ?? '',
+            image3: proj.image3 ?? '',
+            image4: proj.image4 ?? proj.foto4 ?? '',
             feat1Text: proj.feat1Text || arr[idx].feat1Text,
             feat2Text: proj.feat2Text || arr[idx].feat2Text,
             detailedDesc: cleanDesc || arr[idx].detailedDesc || '',
@@ -3892,10 +3892,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
       setVal('ep_price', currentProject.price || '');
       setVal('ep_area', currentProject.area || '');
-      setVal('ep_image1', currentProject.image1 || currentProject.image || '');
-      setVal('ep_image2', currentProject.image2 || '');
-      setVal('ep_image3', currentProject.image3 || '');
-      setVal('ep_image4', currentProject.image4 || currentProject.foto4 || '');
+      setVal('ep_image1', currentProject.image1 ?? currentProject.image ?? '');
+      setVal('ep_image2', currentProject.image2 ?? '');
+      setVal('ep_image3', currentProject.image3 ?? '');
+      setVal('ep_image4', currentProject.image4 ?? currentProject.foto4 ?? '');
 
       const feat1Sel = document.getElementById('ep_feat1');
       if (feat1Sel) {
@@ -4005,6 +4005,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       renderAllProjectsAndLots();
       renderProjectsSidebar();
       updateHudCounters();
+      refreshOpenProjectDetailsModal(currentProject.id);
       await saveToSupabase();
     }
 
@@ -4013,6 +4014,108 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     // =========================================================================
     let detCarouselImages = [];
     let detCarouselIdx = 0;
+
+    function buildProjectDetailsCarouselSlides(targetProj) {
+      if (!targetProj) return [{ col: 'fallback', url: 'assets/cabana-bosque.jpg' }];
+      const hasField = (k) => Object.prototype.hasOwnProperty.call(targetProj, k);
+      const rawImg1 = hasField('image1') ? targetProj.image1 : (targetProj.image || '');
+      const rawImg2 = hasField('image2') ? targetProj.image2 : '';
+      const rawImg3 = hasField('image3') ? targetProj.image3 : '';
+
+      const slides = [
+        { col: 'image1', url: resolvePropMediaUrl(rawImg1, '') },
+        { col: 'image2', url: resolvePropMediaUrl(rawImg2, '') },
+        { col: 'image3', url: resolvePropMediaUrl(rawImg3, '') }
+      ].filter(item => Boolean(item.url));
+
+      return slides.length ? slides : [{ col: 'fallback', url: 'assets/cabana-bosque.jpg' }];
+    }
+
+    function populateProjectDetailsModalUI(targetProj, preserveSlide = false) {
+      if (!targetProj) return;
+      const locEl = document.getElementById('detLocationPill');
+      const priceEl = document.getElementById('detPriceText');
+      const areaEl = document.getElementById('detAreaText');
+      const titleEl = document.getElementById('detTitle');
+      const typeEl = document.getElementById('detTypeBadge');
+      const feat1El = document.getElementById('detFeat1');
+      const feat2El = document.getElementById('detFeat2');
+      const descEl = document.getElementById('detDesc');
+
+      if (locEl) locEl.textContent = (targetProj.location || 'Cusco').toUpperCase();
+      if (priceEl) priceEl.textContent = targetProj.price || 'A consultar';
+      if (areaEl) areaEl.textContent = targetProj.area || '-- m²';
+      if (titleEl) titleEl.textContent = (targetProj.title || targetProj.nombre || 'Propiedad').toUpperCase();
+      if (typeEl) typeEl.textContent = (targetProj.type || 'TERRENO').toUpperCase();
+      if (feat1El) feat1El.textContent = targetProj.feat1Text || 'Título SUNARP';
+      if (feat2El) feat2El.textContent = targetProj.feat2Text || 'Servicios Listos';
+      if (descEl) {
+        const cleanDesc = String(targetProj.detailedDesc || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
+        descEl.textContent = cleanDesc || buildIntuitiveDescription(targetProj);
+      }
+
+      const prevUrls = detCarouselImages.map(s => (s && typeof s === 'object' ? s.url : s)).join('|');
+      detCarouselImages = buildProjectDetailsCarouselSlides(targetProj);
+      const nextUrls = detCarouselImages.map(s => s.url).join('|');
+      const nextIdx = (preserveSlide && prevUrls === nextUrls) ? detCarouselIdx : 0;
+      setDetSlide(nextIdx);
+    }
+
+    function refreshOpenProjectDetailsModal(projectId = null) {
+      const modal = document.getElementById('projectDetailsModal');
+      if (!modal || modal.classList.contains('hidden')) return;
+      const openId = String(modal.dataset.projectId || '');
+      if (projectId && String(projectId) !== openId) return;
+      const proj = projects.find(p => String(p.id) === openId);
+      if (proj) populateProjectDetailsModalUI(proj, true);
+    }
+
+    async function syncProjectDetailsFromSupabase(projectId) {
+      const client = getSupabaseClient();
+      if (!client || !projectId) return;
+      try {
+        const { data: row, error } = await client
+          .from('nova_propiedades')
+          .select('id,title,location,type,price,area,image1,image2,image3,image4,feat1_text,feat2_text,detailed_desc,updated_at')
+          .eq('id', String(projectId))
+          .maybeSingle();
+        if (error || !row) return;
+
+        const proj = projects.find(p => String(p.id) === String(projectId));
+        if (!proj) return;
+
+        const hasCol = (col) => Object.prototype.hasOwnProperty.call(row, col);
+        if (hasCol('image1')) {
+          proj.image1 = resolvePropMediaUrl(row.image1 ?? '', '');
+          proj.image = proj.image1;
+        }
+        if (hasCol('image2')) proj.image2 = resolvePropMediaUrl(row.image2 ?? '', '');
+        if (hasCol('image3')) proj.image3 = resolvePropMediaUrl(row.image3 ?? '', '');
+        if (hasCol('image4')) {
+          proj.image4 = resolvePropMediaUrl(row.image4 ?? '', '');
+          proj.foto4 = proj.image4;
+        }
+        if (row.title) { proj.title = String(row.title); proj.nombre = proj.title; }
+        if (hasCol('location') && row.location != null) proj.location = String(row.location);
+        if (hasCol('type') && row.type) proj.type = String(row.type).toLowerCase();
+        if (hasCol('price') && row.price != null) proj.price = String(row.price);
+        if (hasCol('area') && row.area != null) proj.area = String(row.area);
+        if (hasCol('feat1_text') && row.feat1_text != null) proj.feat1Text = String(row.feat1_text);
+        if (hasCol('feat2_text') && row.feat2_text != null) proj.feat2Text = String(row.feat2_text);
+        if (hasCol('detailed_desc') && row.detailed_desc != null) {
+          const cleanRemoteDesc = String(row.detailed_desc).replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
+          if (cleanRemoteDesc) proj.detailedDesc = cleanRemoteDesc;
+        }
+
+        saveProjectsLocal();
+        if (currentProject && String(currentProject.id) === String(proj.id)) {
+          syncPropEditTabUI();
+        }
+        refreshOpenProjectDetailsModal(proj.id);
+      } catch (err) {
+        console.warn('[Detalles] No se pudo refrescar image1/image2/image3 desde Supabase:', err);
+      }
+    }
 
     function openProjectDetailsModal(projId = null) {
       const targetProj = projId ? projects.find(p => p.id === projId) : currentProject;
@@ -4025,42 +4128,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       const modal = document.getElementById('projectDetailsModal');
       if (!modal) return;
 
-      const locEl = document.getElementById('detLocationPill');
-      const priceEl = document.getElementById('detPriceText');
-      const areaEl = document.getElementById('detAreaText');
-      const titleEl = document.getElementById('detTitle');
-      const typeEl = document.getElementById('detTypeBadge');
-      const feat1El = document.getElementById('detFeat1');
-      const feat2El = document.getElementById('detFeat2');
-      const descEl = document.getElementById('detDesc');
-
-      if (locEl) locEl.textContent = (targetProj.location || 'Cusco').toUpperCase();
-      if (priceEl) {
-        priceEl.textContent = targetProj.price || 'A consultar';
-      }
-      if (areaEl) areaEl.textContent = targetProj.area || '-- m²';
-      if (titleEl) titleEl.textContent = (targetProj.title || targetProj.nombre || 'Propiedad').toUpperCase();
-      if (typeEl) typeEl.textContent = (targetProj.type || 'TERRENO').toUpperCase();
-      if (feat1El) feat1El.textContent = targetProj.feat1Text || 'Título SUNARP';
-      if (feat2El) feat2El.textContent = targetProj.feat2Text || 'Servicios Listos';
-      if (descEl) {
-        const cleanDesc = String(targetProj.detailedDesc || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
-        descEl.textContent = cleanDesc || buildIntuitiveDescription(targetProj);
-      }
-
-      detCarouselImages = [
-        resolvePropMediaUrl(targetProj.image1 || targetProj.image, ''),
-        resolvePropMediaUrl(targetProj.image2, ''),
-        resolvePropMediaUrl(targetProj.image3, '')
-      ].filter(Boolean);
-
-      if (detCarouselImages.length === 0) {
-        detCarouselImages = [resolvePropMediaUrl(targetProj.image4 || targetProj.foto4 || targetProj.plano_url, 'assets/cabana-bosque.jpg')];
-      }
-
-      setDetSlide(0);
       modal.dataset.projectId = targetProj.id;
+      populateProjectDetailsModalUI(targetProj, false);
       modal.classList.remove('hidden');
+      syncProjectDetailsFromSupabase(targetProj.id);
     }
 
     function closeProjectDetailsModal() {
@@ -4071,10 +4142,15 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     function setDetSlide(idx) {
       if (!detCarouselImages.length) return;
       detCarouselIdx = ((idx % detCarouselImages.length) + detCarouselImages.length) % detCarouselImages.length;
+      const slide = detCarouselImages[detCarouselIdx];
+      const slideUrl = (slide && typeof slide === 'object') ? slide.url : slide;
+      const slideCol = (slide && typeof slide === 'object') ? slide.col : `image${detCarouselIdx + 1}`;
       const img = document.getElementById('detCarouselImg');
       if (img) {
         delete img.dataset.fb;
-        img.src = detCarouselImages[detCarouselIdx];
+        img.dataset.col = slideCol;
+        img.alt = slideCol !== 'fallback' ? `Vista de la propiedad (${slideCol})` : 'Vista de la propiedad';
+        img.src = slideUrl;
       }
       const prevBtn = document.getElementById('btnDetPrev');
       const nextBtn = document.getElementById('btnDetNext');
@@ -4083,9 +4159,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
       const dots = document.getElementById('detCarouselDots');
       if (dots) {
-        dots.innerHTML = detCarouselImages.map((_, i) => `
-          <button type="button" onclick="setDetSlide(${i})" class="h-1.5 rounded-full transition-all cursor-pointer ${i === detCarouselIdx ? 'w-5 bg-[#f2ca50]' : 'w-3 bg-white/45 hover:bg-white/75'}" title="Foto ${i + 1}"></button>
-        `).join('');
+        dots.innerHTML = detCarouselImages.map((item, i) => {
+          const colLabel = (item && typeof item === 'object' && item.col !== 'fallback') ? ` (${item.col})` : '';
+          return `<button type="button" onclick="setDetSlide(${i})" class="h-1.5 rounded-full transition-all cursor-pointer ${i === detCarouselIdx ? 'w-5 bg-[#f2ca50]' : 'w-3 bg-white/45 hover:bg-white/75'}" title="Foto ${i + 1}${colLabel}"></button>`;
+        }).join('');
       }
     }
 
@@ -6808,10 +6885,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             ...(p.calco_config || {}),
             url: p.plano_url || (p.calco_config && p.calco_config.url) || ''
           };
-          const resolvedImg1 = resolvePropMediaUrl(p.image1 || p.image || '', '') || null;
-          const resolvedImg2 = resolvePropMediaUrl(p.image2 || '', '') || null;
-          const resolvedImg3 = resolvePropMediaUrl(p.image3 || '', '') || null;
-          const resolvedImg4 = resolvePropMediaUrl(p.image4 || p.foto4 || '', '') || null;
+          const resolvedImg1 = resolvePropMediaUrl(p.image1 ?? p.image ?? '', '') || null;
+          const resolvedImg2 = resolvePropMediaUrl(p.image2 ?? '', '') || null;
+          const resolvedImg3 = resolvePropMediaUrl(p.image3 ?? '', '') || null;
+          const resolvedImg4 = resolvePropMediaUrl(p.image4 ?? p.foto4 ?? '', '') || null;
 
           const metadataPayload = {
             calco_config: calcoCfg,
@@ -6969,6 +7046,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
         const loadedProjects = validData.map((r, idx) => {
           const id = String(r.id || `prop-${idx + 1}`);
+          const hasCol = (col) => Object.prototype.hasOwnProperty.call(r, col);
           const localPrev = localPrevMap.get(id) || {};
           const catItem = catalogMap.get(id) || {};
 
@@ -6979,14 +7057,22 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           const type = String(r.type ?? r.tipo ?? localPrev.type ?? catItem.type ?? 'terreno').toLowerCase();
           const price = String(r.price ?? r.precio ?? localPrev.price ?? catItem.price ?? '');
           const area = String(r.area ?? r.superficie ?? localPrev.area ?? catItem.area ?? '');
-          let image1 = resolvePropMediaUrl(r.image1 || r.image || r.imagen || localPrev.image1 || localPrev.image || bkItem.image1 || catItem.image1 || catItem.image || '', '');
-          const image2 = resolvePropMediaUrl(r.image2 || r.imagen2 || localPrev.image2 || catItem.image2 || '', '');
-          const image3 = resolvePropMediaUrl(r.image3 || r.imagen3 || localPrev.image3 || catItem.image3 || '', '');
+          let image1 = hasCol('image1')
+            ? resolvePropMediaUrl(r.image1 ?? '', '')
+            : resolvePropMediaUrl(r.image || r.imagen || localPrev.image1 || localPrev.image || bkItem.image1 || catItem.image1 || catItem.image || '', '');
+          const image2 = hasCol('image2')
+            ? resolvePropMediaUrl(r.image2 ?? '', '')
+            : resolvePropMediaUrl(r.imagen2 || localPrev.image2 || catItem.image2 || '', '');
+          const image3 = hasCol('image3')
+            ? resolvePropMediaUrl(r.image3 ?? '', '')
+            : resolvePropMediaUrl(r.imagen3 || localPrev.image3 || catItem.image3 || '', '');
           const feat1Text = String(r.feat1_text ?? r.feat1Text ?? localPrev.feat1Text ?? catItem.feat1Text ?? '');
           const feat2Text = String(r.feat2_text ?? r.feat2Text ?? localPrev.feat2Text ?? catItem.feat2Text ?? '');
           const rawRemoteDesc = String(r.detailed_desc || r.detailedDesc || r.descripcion || r.description || r.detalle || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
           const detailedDesc = rawRemoteDesc || String(localPrev.detailedDesc || bkItem.detailedDesc || catItem.detailedDesc || '').replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '').trim();
-          let image4 = resolvePropMediaUrl(r.image4 || r.foto4 || r.plano_ver_url || localPrev.image4 || localPrev.foto4 || bkItem.image4 || bkItem.foto4 || catItem.image4 || catItem.foto4 || '', '');
+          let image4 = hasCol('image4')
+            ? resolvePropMediaUrl(r.image4 ?? '', '')
+            : resolvePropMediaUrl(r.foto4 || r.plano_ver_url || localPrev.image4 || localPrev.foto4 || bkItem.image4 || bkItem.foto4 || catItem.image4 || catItem.foto4 || '', '');
 
           // Coordenadas con alta precisión
           let lat = Number(r.lat);
@@ -7061,8 +7147,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                 if (Array.isArray(parsed.custom_lines) && parsed.custom_lines.length) custom_lines = parsed.custom_lines;
                 if (Array.isArray(parsed.custom_texts) && parsed.custom_texts.length) custom_texts = parsed.custom_texts;
                 if (parsed.calco_config) calco_config = parsed.calco_config;
-                if (!image1 && (parsed.image1 || parsed.image)) image1 = resolvePropMediaUrl(parsed.image1 || parsed.image, '');
-                if (!image4 && (parsed.image4 || parsed.foto4)) image4 = resolvePropMediaUrl(parsed.image4 || parsed.foto4, '');
+                if (!hasCol('image1') && !image1 && (parsed.image1 || parsed.image)) image1 = resolvePropMediaUrl(parsed.image1 || parsed.image, '');
+                if (!hasCol('image4') && !image4 && (parsed.image4 || parsed.foto4)) image4 = resolvePropMediaUrl(parsed.image4 || parsed.foto4, '');
                 if (!plano_url && parsed.calco_config?.url) plano_url = parsed.calco_config.url;
               }
             } catch (e) {
@@ -7091,8 +7177,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                   if (Array.isArray(meta.custom_lines) && meta.custom_lines.length) custom_lines = meta.custom_lines;
                   if (Array.isArray(meta.custom_texts) && meta.custom_texts.length) custom_texts = meta.custom_texts;
                   if (meta.calco_config || meta.calco) calco_config = meta.calco_config || meta.calco;
-                  if (!image1 && (meta.image1 || meta.image)) image1 = resolvePropMediaUrl(meta.image1 || meta.image, '');
-                  if (!image4 && (meta.image4 || meta.foto4)) image4 = resolvePropMediaUrl(meta.image4 || meta.foto4, '');
+                  if (!hasCol('image1') && !image1 && (meta.image1 || meta.image)) image1 = resolvePropMediaUrl(meta.image1 || meta.image, '');
+                  if (!hasCol('image4') && !image4 && (meta.image4 || meta.foto4)) image4 = resolvePropMediaUrl(meta.image4 || meta.foto4, '');
                   if (!plano_url && meta.calco_config?.url) plano_url = meta.calco_config.url;
                 }
               }
@@ -7157,6 +7243,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         updateHudCounters();
         updateSupabaseMissingSchemaAlert(supabaseMissingSchemaCols);
         flyToProject(currentProject);
+        refreshOpenProjectDetailsModal();
 
         const badge = document.getElementById('badgeDbState');
         if (badge) {
