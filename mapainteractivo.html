@@ -2606,7 +2606,6 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       };
       if (clickedLocationLayer) clickedLocationLayer.clearLayers();
       resetRouteButtonState();
-      showToast(`📍 ${lot.code || 'Lote'} seleccionado · Pulsa "Iniciar RUTA" para ir.`);
     }
 
     function findNearestProjectForLatLng(latlng, maxDistMeters = 1000) {
@@ -2680,7 +2679,6 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       }
 
       resetRouteButtonState();
-      showToast('📍 Punto fijado · Pulsa "Iniciar RUTA" para navegar.');
     }
 
     function resetRouteButtonState() {
@@ -3283,9 +3281,6 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         const isCurrent = currentProject && proj.id === currentProject.id;
         const isOpen = expandedProjectIds.has(proj.id);
         const lots = proj.lotes || [];
-        const disp = lots.filter(l => l.status === 'Disponible').length;
-        const res = lots.filter(l => l.status === 'Reservado').length;
-        const vend = lots.filter(l => l.status === 'Vendido').length;
 
         const lotsHtml = isOpen ? `
           <div class="mt-1.5 pt-1.5 border-t border-white/10 space-y-1">
@@ -3315,13 +3310,6 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               <button onclick="selectProjectFromSidebar('${escapeHtml(proj.id)}')" class="flex-1 min-w-0 text-left">
                 <div class="flex items-center gap-1.5">
                   <span class="text-xs font-extrabold text-white truncate">${escapeHtml(proj.title || proj.nombre || 'Nuevo Proyecto')}</span>
-                </div>
-                <div class="text-[9.5px] font-mono text-slate-400 truncate">${Number(proj.lat).toFixed(5)}, ${Number(proj.lng).toFixed(5)}</div>
-                <div class="flex items-center gap-2 mt-0.5 text-[10px] text-slate-300">
-                  <span class="font-semibold text-sky-300">${lots.length} lotes</span>
-                  <span class="flex items-center gap-0.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>${disp}</span>
-                  <span class="flex items-center gap-0.5"><span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>${res}</span>
-                  <span class="flex items-center gap-0.5"><span class="w-1.5 h-1.5 rounded-full bg-red-400"></span>${vend}</span>
                 </div>
               </button>
               <div class="flex items-center gap-1 shrink-0">
