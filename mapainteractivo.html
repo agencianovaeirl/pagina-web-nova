@@ -1404,8 +1404,18 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     // =========================================================================
     const STORAGE_KEY = 'agencia_nova_proyectos_v10';
     const BACKUP_LOTES_KEY = 'agencia_nova_lotes_backup_v1';
+    const DIRTY_SYNC_STORAGE_KEY = 'agencia_nova_dirty_sync_v1';
     const SB_CONF_KEY = 'agencia_nova_supabase_cfg_v1';
     let supabaseMissingSchemaCols = [];
+    let dirtyProjectIds = new Set();
+    let isEditorHandleDragging = false;
+    let autoSyncPushTimer = null;
+    let isSavingToSupabase = false;
+    let isLoadingFromSupabase = false;
+    let pendingLoadAfterSave = false;
+    let supabaseRealtimeChannel = null;
+    let supabasePollTimer = null;
+    let lastKnownRemoteUpdatedAtMap = new Map();
 
     // Credenciales predeterminadas de Supabase (idénticas a terrenos.html)
     const DEFAULT_SUPABASE_PROJECT_REF = "zrtfayhgoeoqwakbuakn";
@@ -1851,6 +1861,49 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       return map;
     }
 
+    function loadDirtyProjectIds() {
+      try {
+        const raw = localStorage.getItem(DIRTY_SYNC_STORAGE_KEY);
+        if (!raw) return;
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          dirtyProjectIds = new Set(arr.map(x => String(x)).filter(Boolean));
+        }
+      } catch (e) {}
+    }
+
+    function persistDirtyProjectIds() {
+      try {
+        localStorage.setItem(DIRTY_SYNC_STORAGE_KEY, JSON.stringify(Array.from(dirtyProjectIds)));
+      } catch (e) {}
+    }
+
+    function markProjectDirty(proj = currentProject, shouldAutoSync = true) {
+      if (!proj || !proj.id) return;
+      proj.updated_at = new Date().toISOString();
+      proj._syncedFromSupabase = false;
+      dirtyProjectIds.add(String(proj.id));
+      persistDirtyProjectIds();
+      saveProjectsLocal();
+      if (shouldAutoSync) {
+        scheduleAutoSyncToSupabase(750);
+      }
+    }
+
+    function scheduleAutoSyncToSupabase(delayMs = 750) {
+      if (autoSyncPushTimer) clearTimeout(autoSyncPushTimer);
+      autoSyncPushTimer = setTimeout(() => {
+        autoSyncPushTimer = null;
+        flushDirtyProjectsToSupabase(true);
+      }, delayMs);
+    }
+
+    async function flushDirtyProjectsToSupabase(silent = true, extraOpts = {}) {
+      if (!dirtyProjectIds.size) return false;
+      const targetIds = Array.from(dirtyProjectIds);
+      return await saveToSupabase({ targetProjectIds: targetIds, silent, ...extraOpts });
+    }
+
     function saveLotesBackup(projectList) {
       if (!Array.isArray(projectList)) return;
       try {
@@ -1860,18 +1913,21 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           if (!p || !p.id) return;
           const prev = bkObj[p.id] || {};
           const normLotes = normalizeLotList(p.lotes);
+          const normLines = Array.isArray(p.custom_lines) ? p.custom_lines : [];
+          const normTexts = Array.isArray(p.custom_texts) ? p.custom_texts : [];
+          const authoritativeState = Boolean(p._syncedFromSupabase || dirtyProjectIds.has(String(p.id)));
           bkObj[p.id] = {
             id: p.id,
             nombre: p.nombre || p.title || prev.nombre || '',
-            lotes: normLotes.length > 0 ? normLotes : (Array.isArray(prev.lotes) ? prev.lotes : []),
-            custom_lines: (Array.isArray(p.custom_lines) && p.custom_lines.length > 0) ? p.custom_lines : (prev.custom_lines || []),
-            custom_texts: (Array.isArray(p.custom_texts) && p.custom_texts.length > 0) ? p.custom_texts : (prev.custom_texts || []),
+            lotes: authoritativeState ? normLotes : (normLotes.length > 0 ? normLotes : (Array.isArray(prev.lotes) ? prev.lotes : [])),
+            custom_lines: authoritativeState ? normLines : (normLines.length > 0 ? normLines : (prev.custom_lines || [])),
+            custom_texts: authoritativeState ? normTexts : (normTexts.length > 0 ? normTexts : (prev.custom_texts || [])),
             calco_config: p.calco_config || prev.calco_config || null,
             detailedDesc: p.detailedDesc || prev.detailedDesc || '',
-            image1: p.image1 || p.image || prev.image1 || '',
-            image2: p.image2 || prev.image2 || '',
-            image3: p.image3 || prev.image3 || '',
-            image4: p.image4 || p.foto4 || prev.image4 || prev.foto4 || '',
+            image1: p.image1 ?? p.image ?? prev.image1 ?? '',
+            image2: p.image2 ?? prev.image2 ?? '',
+            image3: p.image3 ?? prev.image3 ?? '',
+            image4: p.image4 ?? p.foto4 ?? prev.image4 ?? prev.foto4 ?? '',
             plano_url: p.plano_url || p.calco_config?.url || prev.plano_url || ''
           };
         });
@@ -1881,6 +1937,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
     function loadProjectsLocal() {
       try {
+        loadDirtyProjectIds();
         const backupMap = readLotesBackupMap();
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
@@ -1896,7 +1953,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                 if (!Array.isArray(p.custom_texts)) p.custom_texts = [];
 
                 p.lotes = normalizeLotList(p.lotes);
-                if (!p.lotes.length) {
+                if (!p.lotes.length && !p._syncedFromSupabase && !dirtyProjectIds.has(String(p.id))) {
                   const bk = backupMap.get(String(p.id)) || backupMap.get(`NAME:${String(p.nombre || p.title || '').trim().toUpperCase()}`);
                   if (bk) {
                     if (bk.lotes.length) p.lotes = bk.lotes;
@@ -1912,7 +1969,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                 if (!p.plano_url && p.calco_config?.url) p.plano_url = p.calco_config.url;
 
                 const hasValidLotes = Array.isArray(p.lotes) && p.lotes.length > 0;
-                if (!hasValidLotes) {
+                if (!hasValidLotes && !p._syncedFromSupabase && !dirtyProjectIds.has(String(p.id))) {
                   if (p.id === 'proj-fortunato' || (p.nombre && p.nombre.toLowerCase().includes('fortunato'))) {
                     p.lotes = buildFortunatoLots(p.lat, p.lng);
                   }
@@ -3589,6 +3646,9 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       // 2. Eliminar localmente
       projects = (projects || []).filter(p => p.id !== projId);
       expandedProjectIds.delete(projId);
+      dirtyProjectIds.delete(String(projId));
+      persistDirtyProjectIds();
+      lastKnownRemoteUpdatedAtMap.delete(String(projId));
 
       if (projects.length === 0) {
         currentProject = createDefaultProject();
@@ -4008,16 +4068,15 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       currentProject.feat1Text = feat1Text;
       currentProject.feat2Text = feat2Text;
       currentProject.detailedDesc = detailedDesc;
-      currentProject.updated_at = new Date().toISOString();
 
-      saveProjectsLocal();
+      markProjectDirty(currentProject, false);
       syncProjectFormUI();
       syncProjectToCatalogStorage(currentProject);
       renderAllProjectsAndLots();
       renderProjectsSidebar();
       updateHudCounters();
       refreshOpenProjectDetailsModal(currentProject.id);
-      await saveToSupabase();
+      await saveToSupabase({ targetProjectIds: [currentProject.id] });
     }
 
     // =========================================================================
@@ -4284,20 +4343,19 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       };
       projects.push(newProj);
       expandedProjectIds.add(newProj.id);
-      saveProjectsLocal();
+      markProjectDirty(newProj, true);
       switchProject(newProj.id, true);
       showToast('Nuevo proyecto creado. Completa sus datos en la pestaña "Modificar Propiedad".');
     }
 
     function saveCurrentProjectNow() {
       if (!currentProject) return;
-      currentProject.updated_at = new Date().toISOString();
-      saveProjectsLocal();
+      markProjectDirty(currentProject, false);
       renderAllProjectsAndLots();
       showToast(`"${currentProject.nombre}" guardado.`);
       if (isEditorOpen) toggleEditor();
-      // Sincronización automática con Supabase en segundo plano
-      saveToSupabase();
+      // Sincronización automática con Supabase en segundo plano (solo proyecto activo)
+      saveToSupabase({ targetProjectIds: [currentProject.id] });
     }
 
     function calculateCoordsAreaM2(coords) {
@@ -4412,7 +4470,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         renderCalcoOverlay();
         rebuildEditorHandles();
       }
-      saveProjectsLocal();
+      markProjectDirty(currentProject, true);
     }
 
     function handleDrawerPlanUpload(event) {
@@ -4433,7 +4491,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           if (chk) chk.checked = true;
           renderCalcoOverlay();
           rebuildEditorHandles();
-          saveProjectsLocal();
+          markProjectDirty(currentProject, true);
           showToast('Plano cargado exitosamente. Ya puedes presionar "⚡ Detectar Lotes".');
         }
       };
@@ -4566,8 +4624,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           snapPolygonCoords(nuevosLotes, 1.8);
 
           currentProject.lotes = nuevosLotes;
-          currentProject.updated_at = new Date().toISOString();
-          saveProjectsLocal();
+          markProjectDirty(currentProject, false);
           renderAllProjectsAndLots();
           renderEditorLotsList();
           switchEditorTab(2);
@@ -4578,7 +4635,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           }
 
           showToast(`⚡ ¡${nuevosLotes.length} polígonos detectados, organizados en orden y con campos interiores listos!`);
-          saveToSupabase();
+          saveToSupabase({ targetProjectIds: [currentProject.id], silent: true });
         } catch (err) {
           console.error(err);
           showToast('Error al procesar: ' + (err.message || 'CORS o formato de imagen. Si es externa, usa el botón Subir.'));
@@ -4681,8 +4738,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         return;
       }
       snapPolygonCoords(currentProject.lotes, 1.8);
-      currentProject.updated_at = new Date().toISOString();
-      saveProjectsLocal();
+      markProjectDirty(currentProject, true);
       renderAllProjectsAndLots();
       syncLotDataForm();
       showToast('🧲 Lados de polígonos contiguos perfectamente pegados y unificados sin huecos.');
@@ -4691,8 +4747,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     function saveSelectedLotNow() {
       if (!currentProject || !selectedLotId) return;
       updateSelectedLotData();
-      saveProjectsLocal();
-      saveToSupabase();
+      markProjectDirty(currentProject, false);
+      saveToSupabase({ targetProjectIds: [currentProject.id] });
       showToast('Datos del lote guardados correctamente.');
     }
 
@@ -4765,8 +4821,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         }
       }
 
-      currentProject.updated_at = new Date().toISOString();
-      saveProjectsLocal();
+      markProjectDirty(currentProject, true);
       syncProjectFormUI();
       updatePlanPreviewUI();
       populateProjectSelect();
@@ -4876,17 +4931,16 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         currentProject.calco_config.widthM = +(imgW * mPerPx).toFixed(2);
         currentProject.calco_config.heightM = +(imgH * mPerPx).toFixed(2);
       }
-      currentProject.updated_at = new Date().toISOString();
       selectedLotId = nuevosLotes[0]?.id || null;
 
-      saveProjectsLocal();
+      markProjectDirty(currentProject, false);
       syncProjectFormUI();
       renderAllProjectsAndLots();
       syncLotDataForm();
       if (isEditorOpen && showCalco) renderCalcoOverlay();
       flyToProject(currentProject);
       showToast(`${nuevosLotes.length} polígonos georreferenciados e integrados en "${currentProject.nombre}".`);
-      saveToSupabase();
+      saveToSupabase({ targetProjectIds: [currentProject.id] });
     }
 
     // =========================================================================
@@ -5001,12 +5055,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       selectedCustomTextId = newId;
       selectedLotId = null;
       selectedCustomLineId = null;
-      currentProject.updated_at = new Date().toISOString();
-      saveProjectsLocal();
+      markProjectDirty(currentProject, false);
       renderAllProjectsAndLots();
       renderEditorTextsList();
       showToast(`Texto "${textVal}" agregado en el centro del mapa.`);
-      saveToSupabase();
+      saveToSupabase({ targetProjectIds: [currentProject.id], silent: true });
     }
 
     function selectCustomText(id) {
@@ -5038,12 +5091,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       t.size = Number(document.getElementById('inpEditorTextSize')?.value) || t.size || 11;
       t.color = document.getElementById('selEditorTextColor')?.value || t.color;
 
-      currentProject.updated_at = new Date().toISOString();
-      saveProjectsLocal();
+      markProjectDirty(currentProject, false);
       renderAllProjectsAndLots();
       renderEditorTextsList();
       showToast('Texto actualizado.');
-      saveToSupabase();
+      saveToSupabase({ targetProjectIds: [currentProject.id], silent: true });
     }
 
     function deleteSelectedText(id) {
@@ -5054,12 +5106,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       }
       currentProject.custom_texts = (currentProject.custom_texts || []).filter(x => x.id !== targetId);
       if (selectedCustomTextId === targetId) selectedCustomTextId = null;
-      currentProject.updated_at = new Date().toISOString();
-      saveProjectsLocal();
+      markProjectDirty(currentProject, false);
       renderAllProjectsAndLots();
       renderEditorTextsList();
       showToast('Texto eliminado.');
-      saveToSupabase();
+      saveToSupabase({ targetProjectIds: [currentProject.id], silent: true });
     }
 
     // =========================================================================
@@ -5189,13 +5240,12 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       selectedCustomLineId = newId;
       selectedLotId = null;
       selectedCustomTextId = null;
-      currentProject.updated_at = new Date().toISOString();
-      saveProjectsLocal();
+      markProjectDirty(currentProject, false);
       renderAllProjectsAndLots();
       renderEditorLinesList();
       rebuildEditorHandles();
       showToast(`📏 Línea trazada con ${pts.length} vértices e integrada en el mapa.`);
-      saveToSupabase();
+      saveToSupabase({ targetProjectIds: [currentProject.id], silent: true });
     }
 
     function cancelDrawingLine() {
@@ -5259,13 +5309,12 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       l.width = Number(document.getElementById('selEditorLineWidth')?.value) || l.width;
       l.dash = document.getElementById('selEditorLineDash')?.value || l.dash;
 
-      currentProject.updated_at = new Date().toISOString();
-      saveProjectsLocal();
+      markProjectDirty(currentProject, false);
       renderAllProjectsAndLots();
       renderEditorLinesList();
       rebuildEditorHandles();
       showToast('Línea actualizada.');
-      saveToSupabase();
+      saveToSupabase({ targetProjectIds: [currentProject.id], silent: true });
     }
 
     function deleteSelectedLine(id) {
@@ -5277,13 +5326,12 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       pendingRelocateLineVertex = null;
       currentProject.custom_lines = (currentProject.custom_lines || []).filter(x => x.id !== targetId);
       if (selectedCustomLineId === targetId) selectedCustomLineId = null;
-      currentProject.updated_at = new Date().toISOString();
-      saveProjectsLocal();
+      markProjectDirty(currentProject, false);
       renderAllProjectsAndLots();
       renderEditorLinesList();
       rebuildEditorHandles();
       showToast('Línea eliminada.');
-      saveToSupabase();
+      saveToSupabase({ targetProjectIds: [currentProject.id], silent: true });
     }
 
     // =========================================================================
@@ -5307,7 +5355,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           currentProject.calco_config = { lat: currentProject.lat, lng: currentProject.lng, widthM: 85, heightM: 55, rotationDeg: 0, opacity: 0.65 };
         }
         currentProject.calco_config.opacity = pct / 100;
-        saveProjectsLocal();
+        markProjectDirty(currentProject, true);
         if (calcoOverlayEl) calcoOverlayEl.style.opacity = String(pct / 100);
       }
     }
@@ -5322,7 +5370,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         rotationDeg: 0,
         opacity: currentProject.calco_config?.opacity ?? 0.65
       };
-      saveProjectsLocal();
+      markProjectDirty(currentProject, true);
       if (showCalco && isEditorOpen) {
         renderCalcoOverlay();
         rebuildEditorHandles();
@@ -5462,6 +5510,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               draggable: true,
               zIndexOffset: 920
             });
+            m.on('dragstart', () => { isEditorHandleDragging = true; });
             m.on('drag', (e) => {
               const ll = e.target.getLatLng();
               lot.coords[idx] = { lat: ll.lat, lng: ll.lng };
@@ -5471,7 +5520,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               renderPolygonsLightweight();
             });
             m.on('dragend', () => {
-              saveProjectsLocal();
+              isEditorHandleDragging = false;
+              markProjectDirty(currentProject, true);
               renderAllProjectsAndLots();
             });
             m.on('contextmenu', (e) => {
@@ -5482,7 +5532,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               }
               lot.coords.splice(idx, 1);
               lot.area = Math.round(calculateCoordsAreaM2(lot.coords));
-              saveProjectsLocal();
+              markProjectDirty(currentProject, true);
               renderAllProjectsAndLots();
               syncLotDataForm();
               showToast('Vértice eliminado.');
@@ -5521,7 +5571,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             }
             lot.coords.splice(bestIdx, 0, { lat: clickLat, lng: clickLng });
             lot.area = Math.round(calculateCoordsAreaM2(lot.coords));
-            saveProjectsLocal();
+            markProjectDirty(currentProject, true);
             renderAllProjectsAndLots();
             syncLotDataForm();
             showToast('Vértice agregado en el borde del polígono.');
@@ -5549,7 +5599,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               draggable: true,
               zIndexOffset: 950
             });
-            moveLotM.on('dragstart', (e) => { prevLotLL = e.target.getLatLng(); });
+            moveLotM.on('dragstart', (e) => { isEditorHandleDragging = true; prevLotLL = e.target.getLatLng(); });
             moveLotM.on('drag', (e) => {
               const cur = e.target.getLatLng();
               const dLat = cur.lat - prevLotLL.lat;
@@ -5559,7 +5609,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               renderPolygonsLightweight();
             });
             moveLotM.on('dragend', () => {
-              saveProjectsLocal();
+              isEditorHandleDragging = false;
+              markProjectDirty(currentProject, true);
               renderAllProjectsAndLots();
             });
             editorHandlesGroup.addLayer(moveLotM);
@@ -5575,6 +5626,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                 zIndexOffset: 940
               });
               rm.on('dragstart', () => {
+                isEditorHandleDragging = true;
                 snapCoords = lot.coords.map(c => ({ ...c }));
               });
               rm.on('drag', (e) => {
@@ -5587,8 +5639,9 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                 renderPolygonsLightweight();
               });
               rm.on('dragend', () => {
+                isEditorHandleDragging = false;
                 lot.area = Math.round(calculateCoordsAreaM2(lot.coords));
-                saveProjectsLocal();
+                markProjectDirty(currentProject, true);
                 renderAllProjectsAndLots();
                 syncLotDataForm();
               });
@@ -5613,6 +5666,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               zIndexOffset: 960
             });
             rotM.on('dragstart', (e) => {
+              isEditorHandleDragging = true;
               snapRotCoords = lot.coords.map(c => ({ ...c }));
               const ll = e.target.getLatLng();
               const off = latLngToOffsetMeters(box.center.lat, box.center.lng, ll.lat, ll.lng);
@@ -5628,7 +5682,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               renderPolygonsLightweight();
             });
             rotM.on('dragend', () => {
-              saveProjectsLocal();
+              isEditorHandleDragging = false;
+              markProjectDirty(currentProject, true);
               renderAllProjectsAndLots();
             });
             editorHandlesGroup.addLayer(rotM);
@@ -5666,7 +5721,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             draggable: true,
             zIndexOffset: 960
           });
-          moveTxtM.on('dragstart', (e) => { prevTxtLL = e.target.getLatLng(); });
+          moveTxtM.on('dragstart', (e) => { isEditorHandleDragging = true; prevTxtLL = e.target.getLatLng(); });
           moveTxtM.on('drag', (e) => {
             const cur = e.target.getLatLng();
             t.lat = cur.lat;
@@ -5674,7 +5729,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             renderCustomTextsLightweight();
           });
           moveTxtM.on('dragend', () => {
-            saveProjectsLocal();
+            isEditorHandleDragging = false;
+            markProjectDirty(currentProject, true);
             renderAllProjectsAndLots();
           });
           editorHandlesGroup.addLayer(moveTxtM);
@@ -5690,6 +5746,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           let startDist = 0;
           let startSize = textSize;
           resTxtM.on('dragstart', (e) => {
+            isEditorHandleDragging = true;
             const ll = e.target.getLatLng();
             const off = latLngToOffsetMeters(t.lat, t.lng, ll.lat, ll.lng);
             startDist = Math.hypot(off.east, off.north);
@@ -5708,7 +5765,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             }
           });
           resTxtM.on('dragend', () => {
-            saveProjectsLocal();
+            isEditorHandleDragging = false;
+            markProjectDirty(currentProject, true);
             rebuildEditorHandles();
           });
           editorHandlesGroup.addLayer(resTxtM);
@@ -5730,6 +5788,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           let startTxtAng = 0;
           let startRot = textRot;
           rotTxtM.on('dragstart', (e) => {
+            isEditorHandleDragging = true;
             const ll = e.target.getLatLng();
             const off = latLngToOffsetMeters(t.lat, t.lng, ll.lat, ll.lng);
             startTxtAng = Math.atan2(off.east, off.north) * (180 / Math.PI);
@@ -5743,7 +5802,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             renderCustomTextsLightweight();
           });
           rotTxtM.on('dragend', () => {
-            saveProjectsLocal();
+            isEditorHandleDragging = false;
+            markProjectDirty(currentProject, true);
             rebuildEditorHandles();
           });
           editorHandlesGroup.addLayer(rotTxtM);
@@ -5782,6 +5842,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                 draggable: true,
                 zIndexOffset: 950
               });
+              vm.on('dragstart', () => { isEditorHandleDragging = true; });
               vm.on('drag', (e) => {
                 const cur = e.target.getLatLng();
                 pts[vIdx] = { lat: cur.lat, lng: cur.lng };
@@ -5789,9 +5850,9 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                 renderCustomLinesLightweight();
               });
               vm.on('dragend', () => {
-                saveProjectsLocal();
+                isEditorHandleDragging = false;
+                markProjectDirty(currentProject, true);
                 rebuildEditorHandles();
-                saveToSupabase();
               });
               // AL DARLE CLICK EN EL VÉRTICE: activar modo interactivo para modificar su posición
               vm.on('click', (e) => {
@@ -5812,11 +5873,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                 if (pts.length > 2) {
                   pts.splice(vIdx, 1);
                   syncLineBoundsAndProps(l);
-                  saveProjectsLocal();
+                  markProjectDirty(currentProject, true);
                   renderAllProjectsAndLots();
                   rebuildEditorHandles();
                   renderEditorLinesList();
-                  saveToSupabase();
                   showToast('Vértice eliminado de la línea.');
                 } else {
                   showToast('La línea debe conservar al menos 2 vértices.');
@@ -5844,11 +5904,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                   pendingRelocateLineVertex = null;
                   pts.splice(vIdx + 1, 0, { lat: midSegLat, lng: midSegLng });
                   syncLineBoundsAndProps(l);
-                  saveProjectsLocal();
+                  markProjectDirty(currentProject, true);
                   renderAllProjectsAndLots();
                   rebuildEditorHandles();
                   renderEditorLinesList();
-                  saveToSupabase();
                   showToast('Nuevo vértice insertado.');
                 });
                 editorHandlesGroup.addLayer(addMarker);
@@ -5862,7 +5921,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               draggable: true,
               zIndexOffset: 960
             });
-            moveLineM.on('dragstart', (e) => { pendingRelocateLineVertex = null; prevMidLL = e.target.getLatLng(); });
+            moveLineM.on('dragstart', (e) => { isEditorHandleDragging = true; pendingRelocateLineVertex = null; prevMidLL = e.target.getLatLng(); });
             moveLineM.on('drag', (e) => {
               const cur = e.target.getLatLng();
               const dLat = cur.lat - prevMidLL.lat;
@@ -5873,11 +5932,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               renderCustomLinesLightweight();
             });
             moveLineM.on('dragend', () => {
-              saveProjectsLocal();
+              isEditorHandleDragging = false;
+              markProjectDirty(currentProject, true);
               renderAllProjectsAndLots();
               rebuildEditorHandles();
               renderEditorLinesList();
-              saveToSupabase();
             });
             editorHandlesGroup.addLayer(moveLineM);
 
@@ -5902,6 +5961,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               zIndexOffset: 955
             });
             resLineM.on('dragstart', () => {
+              isEditorHandleDragging = true;
               pendingRelocateLineVertex = null;
               snapLinePts = pts.map(p => ({ ...p }));
             });
@@ -5921,11 +5981,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               renderCustomLinesLightweight();
             });
             resLineM.on('dragend', () => {
-              saveProjectsLocal();
+              isEditorHandleDragging = false;
+              markProjectDirty(currentProject, true);
               renderAllProjectsAndLots();
               rebuildEditorHandles();
               renderEditorLinesList();
-              saveToSupabase();
             });
             editorHandlesGroup.addLayer(resLineM);
 
@@ -5946,6 +6006,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               zIndexOffset: 955
             });
             rotLineM.on('dragstart', (e) => {
+              isEditorHandleDragging = true;
               pendingRelocateLineVertex = null;
               snapRotPts = pts.map(p => ({ ...p }));
               const cur = e.target.getLatLng();
@@ -5967,11 +6028,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               renderCustomLinesLightweight();
             });
             rotLineM.on('dragend', () => {
-              saveProjectsLocal();
+              isEditorHandleDragging = false;
+              markProjectDirty(currentProject, true);
               renderAllProjectsAndLots();
               rebuildEditorHandles();
               renderEditorLinesList();
-              saveToSupabase();
             });
             editorHandlesGroup.addLayer(rotLineM);
 
@@ -6017,6 +6078,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         draggable: true,
         zIndexOffset: 1000
       });
+      moveM.on('dragstart', () => { isEditorHandleDragging = true; });
       moveM.on('drag', (e) => {
         const ll = e.target.getLatLng();
         cfg.lat = ll.lat;
@@ -6024,7 +6086,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         updateCalcoOverlayPosition();
       });
       moveM.on('dragend', () => {
-        saveProjectsLocal();
+        isEditorHandleDragging = false;
+        markProjectDirty(currentProject, true);
         rebuildEditorHandles();
       });
       editorHandlesGroup.addLayer(moveM);
@@ -6041,6 +6104,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           draggable: true,
           zIndexOffset: 980
         });
+        rm.on('dragstart', () => { isEditorHandleDragging = true; });
         rm.on('drag', (e) => {
           const ll = e.target.getLatLng();
           const off = latLngToOffsetMeters(cfg.lat, cfg.lng, ll.lat, ll.lng);
@@ -6052,7 +6116,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           updateCalcoOverlayPosition();
         });
         rm.on('dragend', () => {
-          saveProjectsLocal();
+          isEditorHandleDragging = false;
+          markProjectDirty(currentProject, true);
           rebuildEditorHandles();
         });
         editorHandlesGroup.addLayer(rm);
@@ -6071,6 +6136,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           zIndexOffset: 990
         });
         rotM.on('dragstart', (e) => {
+          isEditorHandleDragging = true;
           const ll = e.target.getLatLng();
           const off = latLngToOffsetMeters(cfg.lat, cfg.lng, ll.lat, ll.lng);
           startAngle = Math.atan2(off.east, off.north) * (180 / Math.PI);
@@ -6084,7 +6150,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           updateCalcoOverlayPosition();
         });
         rotM.on('dragend', () => {
-          saveProjectsLocal();
+          isEditorHandleDragging = false;
+          markProjectDirty(currentProject, true);
           rebuildEditorHandles();
         });
         editorHandlesGroup.addLayer(rotM);
@@ -6174,7 +6241,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         draggable: true,
         zIndexOffset: 960
       });
-      moveM.on('dragstart', (e) => { prevLatLng = e.target.getLatLng(); });
+      moveM.on('dragstart', (e) => { isEditorHandleDragging = true; prevLatLng = e.target.getLatLng(); });
       moveM.on('drag', (e) => {
         const cur = e.target.getLatLng();
         const dLat = cur.lat - prevLatLng.lat;
@@ -6208,7 +6275,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         renderCustomTextsLightweight();
       });
       moveM.on('dragend', () => {
-        saveProjectsLocal();
+        isEditorHandleDragging = false;
+        markProjectDirty(currentProject, true);
         renderAllProjectsAndLots();
         rebuildEditorHandles();
       });
@@ -6228,6 +6296,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           zIndexOffset: 950
         });
         rm.on('dragstart', () => {
+          isEditorHandleDragging = true;
           snapLots = (currentProject.lotes || []).map(l => (l.coords || []).map(c => ({ ...c })));
           snapLines = (currentProject.custom_lines || []).map(l => (l.points || []).map(c => ({ ...c })));
           snapTexts = (currentProject.custom_texts || []).map(t => ({ lat: t.lat, lng: t.lng }));
@@ -6269,7 +6338,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           renderCustomTextsLightweight();
         });
         rm.on('dragend', () => {
-          saveProjectsLocal();
+          isEditorHandleDragging = false;
+          markProjectDirty(currentProject, true);
           renderAllProjectsAndLots();
           rebuildEditorHandles();
         });
@@ -6291,6 +6361,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           zIndexOffset: 955
         });
         rotM.on('dragstart', (e) => {
+          isEditorHandleDragging = true;
           snapLots = (currentProject.lotes || []).map(l => (l.coords || []).map(c => ({ ...c })));
           snapLines = (currentProject.custom_lines || []).map(l => (l.points || []).map(c => ({ ...c })));
           snapTexts = (currentProject.custom_texts || []).map(t => ({ lat: t.lat, lng: t.lng, rotation: t.rotation || 0 }));
@@ -6336,7 +6407,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           renderCustomTextsLightweight();
         });
         rotM.on('dragend', () => {
-          saveProjectsLocal();
+          isEditorHandleDragging = false;
+          markProjectDirty(currentProject, true);
           renderAllProjectsAndLots();
           rebuildEditorHandles();
         });
@@ -6419,12 +6491,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
       l.points[vIdx] = { lat: Number(latlng.lat), lng: Number(latlng.lng) };
       syncLineBoundsAndProps(l);
-      currentProject.updated_at = new Date().toISOString();
-      saveProjectsLocal();
+      markProjectDirty(currentProject, false);
       renderAllProjectsAndLots();
       rebuildEditorHandles();
       renderEditorLinesList();
-      saveToSupabase();
+      saveToSupabase({ targetProjectIds: [currentProject.id], silent: true });
       showToast(`✅ Vértice ${vIdx + 1} de la línea reubicado.`);
     }
 
@@ -6499,7 +6570,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         }
       });
 
-      saveProjectsLocal();
+      markProjectDirty(currentProject, true);
       renderAllProjectsAndLots();
     }
 
@@ -6529,7 +6600,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         }
       });
 
-      saveProjectsLocal();
+      markProjectDirty(currentProject, true);
       renderAllProjectsAndLots();
     }
 
@@ -6560,7 +6631,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         }
       });
 
-      saveProjectsLocal();
+      markProjectDirty(currentProject, true);
       renderAllProjectsAndLots();
     }
 
@@ -6618,22 +6689,23 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         return;
       }
       const nextNum = (currentProject.lotes || []).length + 1;
+      const drawnCoords = drawDraftPoints.map(p => ({ lat: p.lat, lng: p.lng }));
       const newLot = {
         id: 'lot-' + Date.now(),
         code: `Lote ${nextNum}`,
-        area: 150,
+        area: Math.round(calculateCoordsAreaM2(drawnCoords)) || 150,
         price: 23000,
         status: 'Disponible',
-        coords: drawDraftPoints.map(p => ({ lat: p.lat, lng: p.lng }))
+        coords: drawnCoords
       };
       currentProject.lotes.push(newLot);
       selectedLotId = newLot.id;
-      saveProjectsLocal();
+      markProjectDirty(currentProject, true);
 
       cancelDrawingPolygon();
       renderAllProjectsAndLots();
       syncLotDataForm();
-      showToast(`Polígono "${newLot.code}" creado con éxito.`);
+      showToast(`Polígono "${newLot.code}" creado y sincronizado.`);
     }
 
     function cancelDrawingPolygon() {
@@ -6803,7 +6875,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       lot.price = Number(document.getElementById('inpLotPrice').value) || 0;
       lot.status = document.getElementById('inpLotStatus').value || 'Disponible';
       document.getElementById('editingLotBadge').textContent = lot.code;
-      saveProjectsLocal();
+      markProjectDirty(currentProject, true);
       renderAllProjectsAndLots();
     }
 
@@ -6811,7 +6883,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       if (!currentProject || !selectedLotId) return;
       currentProject.lotes = currentProject.lotes.filter(l => l.id !== selectedLotId);
       selectedLotId = null;
-      saveProjectsLocal();
+      markProjectDirty(currentProject, true);
       renderAllProjectsAndLots();
       syncLotDataForm();
       showToast('Lote eliminado del proyecto.');
@@ -6835,7 +6907,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       };
       currentProject.lotes.push(copy);
       selectedLotId = copy.id;
-      saveProjectsLocal();
+      markProjectDirty(currentProject, true);
       renderAllProjectsAndLots();
       syncLotDataForm();
       showToast(`"${copy.code}" duplicado junto al lote original.`);
@@ -6882,12 +6954,34 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       return window.supabase.createClient(url, key);
     }
 
-    async function saveToSupabase() {
+    async function saveToSupabase(options = {}) {
+      const { targetProjectIds = null, silent = false, forceAll = false } = (options && typeof options === 'object') ? options : {};
       const client = getSupabaseClient();
-      if (!client) return;
+      if (!client) return false;
+
+      let projectsToSave = [];
+      if (Array.isArray(targetProjectIds) && targetProjectIds.length > 0) {
+        const targetSet = new Set(targetProjectIds.map(x => String(x)));
+        projectsToSave = projects.filter(p => p && targetSet.has(String(p.id)));
+      } else if (!forceAll && dirtyProjectIds.size > 0) {
+        projectsToSave = projects.filter(p => p && dirtyProjectIds.has(String(p.id)));
+      } else if (!forceAll && currentProject) {
+        projectsToSave = [currentProject];
+      } else {
+        projectsToSave = projects.slice();
+      }
+
+      if (!projectsToSave.length) return true;
+      if (isSavingToSupabase) {
+        scheduleAutoSyncToSupabase(900);
+        return false;
+      }
+
+      isSavingToSupabase = true;
       try {
-        showToast('Guardando en Supabase...');
-        const rows = projects.map(p => {
+        if (!silent) showToast('Guardando en Supabase...');
+        const syncNowIso = new Date().toISOString();
+        const rows = projectsToSave.map(p => {
           const coordsStr = `${Number(p.lat).toFixed(6)}, ${Number(p.lng).toFixed(6)}`;
           const cleanDesc = String(p.detailedDesc || '')
             .replace(/<!--NOVA_DATA:[\s\S]*?-->/g, '')
@@ -6941,7 +7035,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             custom_texts: p.custom_texts || [],
             lot_data_json: metaJson,
             detailed_desc: cleanDesc ? `${cleanDesc}\n<!--NOVA_DATA:${metaJson}-->` : `<!--NOVA_DATA:${metaJson}-->`,
-            updated_at: new Date().toISOString()
+            updated_at: syncNowIso
           };
         });
 
@@ -6970,23 +7064,42 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
         if (error) throw error;
 
+        projectsToSave.forEach(p => {
+          const pid = String(p.id);
+          dirtyProjectIds.delete(pid);
+          p.updated_at = syncNowIso;
+          p._syncedFromSupabase = true;
+          p._lastSyncedUpdatedAt = syncNowIso;
+          lastKnownRemoteUpdatedAtMap.set(pid, syncNowIso);
+        });
+        persistDirtyProjectIds();
+        saveProjectsLocal();
+
         // Mostrar u ocultar alertas si faltan columnas en Supabase (ej. lotes, detailed_desc, foto4)
         updateSupabaseMissingSchemaAlert(missingColsFound);
 
         const badge = document.getElementById('badgeDbState');
         if (badge) {
-          badge.textContent = `Supabase OK (${rows.length})`;
+          badge.textContent = `Supabase OK (${projects.length})`;
           badge.className = 'hidden';
         }
-        if (missingColsFound.length > 0) {
-          showToast(`✅ Guardado en local + Supabase. ⚠️ Ejecuta el SQL para guardar en la nube: ${missingColsFound.slice(0, 3).join(', ')}`);
-        } else {
-          showToast(`✅ ${rows.length} proyecto(s) guardados en nova_propiedades.`);
+        if (!silent) {
+          if (missingColsFound.length > 0) {
+            showToast(`✅ Guardado en local + Supabase. ⚠️ Ejecuta el SQL para guardar en la nube: ${missingColsFound.slice(0, 3).join(', ')}`);
+          } else {
+            showToast(`✅ ${rows.length} proyecto(s) sincronizados en nova_propiedades.`);
+          }
+          closeSupabaseModal();
         }
-        closeSupabaseModal();
+        return true;
       } catch (err) {
         console.error('[Supabase Save Error]', err);
-        showToast(`Error al guardar: ${err.message || 'Verifica permisos RLS'}`);
+        if (!silent) {
+          showToast(`Error al guardar: ${err.message || 'Verifica permisos RLS'}`);
+        }
+        return false;
+      } finally {
+        isSavingToSupabase = false;
       }
     }
 
@@ -7020,9 +7133,36 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       }
     }
 
-    async function loadFromSupabase(isSilent = false) {
+    function buildProjectsSyncSignature(list) {
+      return JSON.stringify((list || []).map(p => ({
+        id: p.id,
+        title: p.title || p.nombre || '',
+        location: p.location || '',
+        type: p.type || '',
+        price: p.price || '',
+        area: p.area || '',
+        image1: p.image1 || '',
+        image2: p.image2 || '',
+        image3: p.image3 || '',
+        image4: p.image4 || '',
+        lat: Number(p.lat || 0).toFixed(6),
+        lng: Number(p.lng || 0).toFixed(6),
+        calco: p.calco_config || null,
+        plano_url: p.plano_url || '',
+        lotes: p.lotes || [],
+        lines: p.custom_lines || [],
+        texts: p.custom_texts || []
+      })));
+    }
+
+    async function loadFromSupabase(isSilent = false, options = {}) {
+      const { preserveView = false } = (options && typeof options === 'object') ? options : {};
       const client = getSupabaseClient();
       if (!client) return;
+      if (isLoadingFromSupabase) return;
+      if (preserveView && (isEditorHandleDragging || isDrawingPolygon || isDrawingCustomLine)) return;
+
+      isLoadingFromSupabase = true;
       try {
         if (!isSilent) showToast('Consultando proyectos en Supabase...');
 
@@ -7050,16 +7190,19 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           return;
         }
 
-        // Preservar campos extendidos locales, respaldos previos y datos del catálogo
+        const prevSignature = buildProjectsSyncSignature(projects);
         const localPrevMap = new Map((projects || []).map(p => [String(p.id), p]));
         const backupMap = readLotesBackupMap();
         const catalogMap = getCatalogExtrasMap();
+        const remoteIdSet = new Set();
 
         const loadedProjects = validData.map((r, idx) => {
           const id = String(r.id || `prop-${idx + 1}`);
+          remoteIdSet.add(id);
           const hasCol = (col) => Object.prototype.hasOwnProperty.call(r, col);
           const localPrev = localPrevMap.get(id) || {};
           const catItem = catalogMap.get(id) || {};
+          if (r.updated_at) lastKnownRemoteUpdatedAtMap.set(id, String(r.updated_at));
 
           const title = String(r.title || r.nombre || r.titulo || localPrev.title || localPrev.nombre || catItem.title || `Propiedad #${idx + 1}`);
           const bkItem = backupMap.get(id) || backupMap.get(`NAME:${title.trim().toUpperCase()}`) || {};
@@ -7099,8 +7242,37 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           if (!lat || isNaN(lat)) lat = Number(localPrev.lat) || DEFAULT_LAT;
           if (!lng || isNaN(lng)) lng = Number(localPrev.lng) || DEFAULT_LNG;
 
-          // Configuración de Calco (preservar local si el remoto no tiene esa columna aún)
-          let calco_config = r.calco_config || localPrev.calco_config || bkItem.calco_config;
+          // Parsear respaldos remotos (lot_data_json y detailed_desc) antes de decidir fuente autoritativa
+          let parsedJson = null;
+          if (r.lot_data_json) {
+            try {
+              parsedJson = typeof r.lot_data_json === 'string' ? JSON.parse(r.lot_data_json) : r.lot_data_json;
+            } catch (e) {
+              console.warn(`[Supabase] Error parseando lot_data_json para ${id}:`, e);
+            }
+          }
+          let meta = null;
+          if (r.detailed_desc && r.detailed_desc.includes('<!--NOVA_DATA:')) {
+            try {
+              const match = r.detailed_desc.match(/<!--NOVA_DATA:([\s\S]*?)-->/);
+              if (match && match[1]) {
+                try { meta = JSON.parse(match[1]); }
+                catch (e1) {
+                  try { meta = JSON.parse(decodeURIComponent(escape(atob(match[1])))); } catch (e2) {}
+                }
+              }
+            } catch (e) {}
+          }
+
+          // Configuración de Calco remota
+          let remoteCalco = (r.calco_config && typeof r.calco_config === 'object') ? r.calco_config : null;
+          if ((!remoteCalco || !remoteCalco.lat) && parsedJson && typeof parsedJson === 'object' && parsedJson.calco_config) {
+            remoteCalco = parsedJson.calco_config;
+          }
+          if ((!remoteCalco || !remoteCalco.lat) && meta && typeof meta === 'object' && (meta.calco_config || meta.calco)) {
+            remoteCalco = meta.calco_config || meta.calco;
+          }
+          let calco_config = remoteCalco || localPrev.calco_config || bkItem.calco_config;
           if (!calco_config || typeof calco_config !== 'object' || !calco_config.lat) {
             calco_config = {
               lat: lat,
@@ -7115,10 +7287,81 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
           let plano_url = (calco_config && calco_config.url) || r.plano_url || r.lotizacion_img || localPrev.plano_url || bkItem.plano_url || '';
 
-          // Lotes, Polígonos, Líneas y Textos (preservar locales, backup o catálogo si aún no existen columnas en Supabase)
-          let lotes = normalizeLotList(localPrev.lotes);
-          if (!lotes.length && Array.isArray(bkItem.lotes) && bkItem.lotes.length) lotes = bkItem.lotes;
-          if (!lotes.length && catItem.lotDataJson) {
+          if (parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson)) {
+            if (!hasCol('image1') && !image1 && (parsedJson.image1 || parsedJson.image)) image1 = resolvePropMediaUrl(parsedJson.image1 || parsedJson.image, '');
+            if (!hasCol('image4') && !image4 && (parsedJson.image4 || parsedJson.foto4)) image4 = resolvePropMediaUrl(parsedJson.image4 || parsedJson.foto4, '');
+            if (!plano_url && parsedJson.calco_config?.url) plano_url = parsedJson.calco_config.url;
+          }
+          if (meta && typeof meta === 'object') {
+            if (!hasCol('image1') && !image1 && (meta.image1 || meta.image)) image1 = resolvePropMediaUrl(meta.image1 || meta.image, '');
+            if (!hasCol('image4') && !image4 && (meta.image4 || meta.foto4)) image4 = resolvePropMediaUrl(meta.image4 || meta.foto4, '');
+            if (!plano_url && meta.calco_config?.url) plano_url = meta.calco_config.url;
+          }
+
+          // Resolver lotes, líneas y textos remotos autoritativamente
+          const jsonLotsArr = Array.isArray(parsedJson) ? parsedJson : (parsedJson && Array.isArray(parsedJson.lotes) ? parsedJson.lotes : null);
+          const metaLotsArr = (meta && Array.isArray(meta.lotes)) ? meta.lotes : null;
+          const hasRemoteLotsSchema = (hasCol('lotes') && Array.isArray(r.lotes)) || jsonLotsArr !== null || metaLotsArr !== null;
+
+          let remoteLotes = [];
+          if (hasCol('lotes') && Array.isArray(r.lotes) && r.lotes.length > 0) {
+            remoteLotes = normalizeLotList(r.lotes);
+          } else if (jsonLotsArr && jsonLotsArr.length > 0) {
+            remoteLotes = normalizeLotList(jsonLotsArr);
+          } else if (metaLotsArr && metaLotsArr.length > 0) {
+            remoteLotes = normalizeLotList(metaLotsArr);
+          }
+
+          const hasRemoteLinesSchema = (hasCol('custom_lines') && Array.isArray(r.custom_lines)) || (parsedJson && Array.isArray(parsedJson.custom_lines)) || (meta && Array.isArray(meta.custom_lines));
+          let remoteLines = [];
+          if (hasCol('custom_lines') && Array.isArray(r.custom_lines) && r.custom_lines.length > 0) {
+            remoteLines = r.custom_lines;
+          } else if (parsedJson && Array.isArray(parsedJson.custom_lines) && parsedJson.custom_lines.length > 0) {
+            remoteLines = parsedJson.custom_lines;
+          } else if (meta && Array.isArray(meta.custom_lines) && meta.custom_lines.length > 0) {
+            remoteLines = meta.custom_lines;
+          }
+
+          const hasRemoteTextsSchema = (hasCol('custom_texts') && Array.isArray(r.custom_texts)) || (parsedJson && Array.isArray(parsedJson.custom_texts)) || (meta && Array.isArray(meta.custom_texts));
+          let remoteTexts = [];
+          if (hasCol('custom_texts') && Array.isArray(r.custom_texts) && r.custom_texts.length > 0) {
+            remoteTexts = r.custom_texts;
+          } else if (parsedJson && Array.isArray(parsedJson.custom_texts) && parsedJson.custom_texts.length > 0) {
+            remoteTexts = parsedJson.custom_texts;
+          } else if (meta && Array.isArray(meta.custom_texts) && meta.custom_texts.length > 0) {
+            remoteTexts = meta.custom_texts;
+          }
+
+          const localLotes = normalizeLotList(localPrev.lotes);
+          const localLines = Array.isArray(localPrev.custom_lines) ? localPrev.custom_lines : [];
+          const localTexts = Array.isArray(localPrev.custom_texts) ? localPrev.custom_texts : [];
+
+          const isDirtyLocal = dirtyProjectIds.has(id);
+          const localTs = Date.parse(localPrev.updated_at || '') || 0;
+          const remoteTs = Date.parse(r.updated_at || '') || 0;
+          const remoteHasGeom = remoteLotes.length > 0 || remoteLines.length > 0 || remoteTexts.length > 0;
+          const localHasCustomNonDefaultGeom = (localLotes.length > 0 || localLines.length > 0 || localTexts.length > 0) && id !== 'proj-fortunato';
+          const hasPreUpdateLocalGeom = !localPrev._syncedFromSupabase && !remoteHasGeom && localHasCustomNonDefaultGeom;
+
+          if ((isDirtyLocal && localTs >= remoteTs) || hasPreUpdateLocalGeom) {
+            if (hasPreUpdateLocalGeom) {
+              dirtyProjectIds.add(id);
+              persistDirtyProjectIds();
+            }
+            return {
+              ...localPrev,
+              id,
+              nombre: localPrev.title || localPrev.nombre || title,
+              title: localPrev.title || localPrev.nombre || title,
+              visible: localPrev.visible !== false,
+              _syncedFromSupabase: false
+            };
+          }
+
+          // Supabase es autoritativo: adoptar polígonos, líneas y textos remotos (sincronización Móvil <-> PC)
+          let lotes = hasRemoteLotsSchema ? remoteLotes : localLotes;
+          if (!hasRemoteLotsSchema && !lotes.length && Array.isArray(bkItem.lotes) && bkItem.lotes.length) lotes = bkItem.lotes;
+          if (!hasRemoteLotsSchema && !lotes.length && catItem.lotDataJson) {
             try {
               const pCat = typeof catItem.lotDataJson === 'string' ? JSON.parse(catItem.lotDataJson) : catItem.lotDataJson;
               if (Array.isArray(pCat)) lotes = normalizeLotList(pCat);
@@ -7126,79 +7369,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             } catch (e) {}
           }
 
-          let custom_lines = (Array.isArray(localPrev.custom_lines) && localPrev.custom_lines.length > 0)
-            ? localPrev.custom_lines
-            : (Array.isArray(bkItem.custom_lines) ? bkItem.custom_lines : []);
-          let custom_texts = (Array.isArray(localPrev.custom_texts) && localPrev.custom_texts.length > 0)
-            ? localPrev.custom_texts
-            : (Array.isArray(bkItem.custom_texts) ? bkItem.custom_texts : []);
+          let custom_lines = hasRemoteLinesSchema ? remoteLines : (localLines.length ? localLines : (Array.isArray(bkItem.custom_lines) ? bkItem.custom_lines : []));
+          let custom_texts = hasRemoteTextsSchema ? remoteTexts : (localTexts.length ? localTexts : (Array.isArray(bkItem.custom_texts) ? bkItem.custom_texts : []));
 
-          if (Array.isArray(r.lotes) && r.lotes.length > 0) {
-            const normRemote = normalizeLotList(r.lotes);
-            if (normRemote.length) lotes = normRemote;
-          }
-          if (Array.isArray(r.custom_lines) && r.custom_lines.length > 0) {
-            custom_lines = r.custom_lines;
-          }
-          if (Array.isArray(r.custom_texts) && r.custom_texts.length > 0) {
-            custom_texts = r.custom_texts;
-          }
-
-          if (r.lot_data_json) {
-            try {
-              const parsed = typeof r.lot_data_json === 'string' ? JSON.parse(r.lot_data_json) : r.lot_data_json;
-              if (Array.isArray(parsed)) {
-                const normP = normalizeLotList(parsed);
-                if (normP.length) lotes = normP;
-              } else if (parsed && typeof parsed === 'object') {
-                if (Array.isArray(parsed.lotes)) {
-                  const normP = normalizeLotList(parsed.lotes);
-                  if (normP.length) lotes = normP;
-                }
-                if (Array.isArray(parsed.custom_lines) && parsed.custom_lines.length) custom_lines = parsed.custom_lines;
-                if (Array.isArray(parsed.custom_texts) && parsed.custom_texts.length) custom_texts = parsed.custom_texts;
-                if (parsed.calco_config) calco_config = parsed.calco_config;
-                if (!hasCol('image1') && !image1 && (parsed.image1 || parsed.image)) image1 = resolvePropMediaUrl(parsed.image1 || parsed.image, '');
-                if (!hasCol('image4') && !image4 && (parsed.image4 || parsed.foto4)) image4 = resolvePropMediaUrl(parsed.image4 || parsed.foto4, '');
-                if (!plano_url && parsed.calco_config?.url) plano_url = parsed.calco_config.url;
-              }
-            } catch (e) {
-              console.warn(`[Supabase] Error parseando lot_data_json para ${id}:`, e);
-            }
-          }
-
-          // Respaldo de metadatos si estaban guardados en detailed_desc (JSON o Base64)
-          if (r.detailed_desc && r.detailed_desc.includes('<!--NOVA_DATA:')) {
-            try {
-              const match = r.detailed_desc.match(/<!--NOVA_DATA:([\s\S]*?)-->/);
-              if (match && match[1]) {
-                let meta = null;
-                try {
-                  meta = JSON.parse(match[1]);
-                } catch (e1) {
-                  try {
-                    meta = JSON.parse(decodeURIComponent(escape(atob(match[1]))));
-                  } catch (e2) {}
-                }
-                if (meta && typeof meta === 'object') {
-                  if (Array.isArray(meta.lotes)) {
-                    const normM = normalizeLotList(meta.lotes);
-                    if (normM.length) lotes = normM;
-                  }
-                  if (Array.isArray(meta.custom_lines) && meta.custom_lines.length) custom_lines = meta.custom_lines;
-                  if (Array.isArray(meta.custom_texts) && meta.custom_texts.length) custom_texts = meta.custom_texts;
-                  if (meta.calco_config || meta.calco) calco_config = meta.calco_config || meta.calco;
-                  if (!hasCol('image1') && !image1 && (meta.image1 || meta.image)) image1 = resolvePropMediaUrl(meta.image1 || meta.image, '');
-                  if (!hasCol('image4') && !image4 && (meta.image4 || meta.foto4)) image4 = resolvePropMediaUrl(meta.image4 || meta.foto4, '');
-                  if (!plano_url && meta.calco_config?.url) plano_url = meta.calco_config.url;
-                }
-              }
-            } catch (e) {}
-          }
-
-          // Si es el proyecto principal de Huaypo / Fortunato / Guadalupe y aún no tiene lotes en la base de datos,
-          // inicializar con los 7 lotes calibrados por defecto
-          if (!lotes.length && (id === 'proj-fortunato' || id === 'prop-1' || title.toLowerCase().includes('huaypo') || title.toLowerCase().includes('guadalupe') || title.toLowerCase().includes('fortunato'))) {
+          // Solo inicializar lotes por defecto en proj-fortunato si la BD no tiene esquema ni lotes aún
+          if (!lotes.length && !hasRemoteLotsSchema && (id === 'proj-fortunato' || id === 'prop-1')) {
             lotes = buildFortunatoLots(lat, lng);
           }
 
@@ -7230,14 +7405,29 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             lotes,
             custom_lines,
             custom_texts,
-            visible: true,
-            updated_at: r.updated_at || new Date().toISOString()
+            visible: localPrev.visible !== false,
+            updated_at: r.updated_at || new Date().toISOString(),
+            _syncedFromSupabase: true,
+            _lastSyncedUpdatedAt: r.updated_at || ''
           };
+        });
+
+        // Preservar proyectos nuevos creados localmente pendientes de subir a Supabase
+        (projects || []).forEach(lp => {
+          if (lp && dirtyProjectIds.has(String(lp.id)) && !remoteIdSet.has(String(lp.id))) {
+            loadedProjects.push(lp);
+          }
         });
 
         // Asegurar que Proyecto Fortunato esté en la lista si no vino de la BD
         if (!loadedProjects.some(p => p.id === 'proj-fortunato' || p.id === 'prop-1')) {
           loadedProjects.unshift(createDefaultProject());
+        }
+
+        const nextSignature = buildProjectsSyncSignature(loadedProjects);
+        if (preserveView && prevSignature === nextSignature) {
+          if (dirtyProjectIds.size > 0) scheduleAutoSyncToSupabase(200);
+          return;
         }
 
         const prevSelectedProjId = currentProject ? currentProject.id : null;
@@ -7253,7 +7443,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         renderEditorLinesList();
         updateHudCounters();
         updateSupabaseMissingSchemaAlert(supabaseMissingSchemaCols);
-        flyToProject(currentProject);
+        if (!preserveView) {
+          flyToProject(currentProject);
+        } else if (isEditorOpen) {
+          rebuildEditorHandles();
+        }
         refreshOpenProjectDetailsModal();
 
         const badge = document.getElementById('badgeDbState');
@@ -7265,6 +7459,9 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           showToast(`✅ ${projects.length} proyecto(s) sincronizados desde nova_propiedades.`);
           closeSupabaseModal();
         }
+        if (dirtyProjectIds.size > 0) {
+          scheduleAutoSyncToSupabase(200);
+        }
       } catch (err) {
         console.error('[Supabase Load Error]', err);
         const badge = document.getElementById('badgeDbState');
@@ -7275,6 +7472,71 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         if (!isSilent) {
           showToast('Error al cargar de Supabase. Revisa la consola y credenciales.');
         }
+      } finally {
+        isLoadingFromSupabase = false;
+      }
+    }
+
+    async function checkRemoteUpdatesAndSync() {
+      if (document.hidden || isSavingToSupabase || isLoadingFromSupabase || isEditorHandleDragging || isDrawingPolygon || isDrawingCustomLine) return;
+      const client = getSupabaseClient();
+      if (!client) return;
+      try {
+        if (dirtyProjectIds.size > 0) {
+          await flushDirtyProjectsToSupabase(true);
+        }
+        const { data, error } = await client.from('nova_propiedades').select('id,updated_at');
+        if (error || !Array.isArray(data)) return;
+        const validRows = data.filter(r => !isExcludedProject(r));
+        let changed = validRows.length !== lastKnownRemoteUpdatedAtMap.size;
+        if (!changed) {
+          for (const row of validRows) {
+            const rid = String(row.id || '');
+            const rUpd = String(row.updated_at || '');
+            if (lastKnownRemoteUpdatedAtMap.get(rid) !== rUpd) {
+              changed = true;
+              break;
+            }
+          }
+        }
+        if (changed) {
+          await loadFromSupabase(true, { preserveView: true });
+        }
+      } catch (err) {
+        console.warn('[AutoSync Check]', err);
+      }
+    }
+
+    let realtimePullTimer = null;
+    function scheduleRealtimePullFromSupabase() {
+      if (realtimePullTimer) clearTimeout(realtimePullTimer);
+      realtimePullTimer = setTimeout(() => {
+        realtimePullTimer = null;
+        loadFromSupabase(true, { preserveView: true });
+      }, 280);
+    }
+
+    function startRealtimeAndAutoSync() {
+      const client = getSupabaseClient();
+      if (client && !supabaseRealtimeChannel && typeof client.channel === 'function') {
+        try {
+          supabaseRealtimeChannel = client
+            .channel('nova-propiedades-live-sync')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'nova_propiedades' }, (payload) => {
+              const row = (payload && (payload.new || payload.old)) || {};
+              const rid = String(row.id || '');
+              const rUpd = String(row.updated_at || '');
+              if (rid && rUpd && lastKnownRemoteUpdatedAtMap.get(rid) === rUpd) return;
+              scheduleRealtimePullFromSupabase();
+            })
+            .subscribe();
+        } catch (err) {
+          console.warn('[Supabase Realtime]', err);
+        }
+      }
+
+      if (!supabasePollTimer) {
+        supabasePollTimer = setInterval(checkRemoteUpdatesAndSync, 8000);
       }
     }
 
@@ -8143,10 +8405,28 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         loadProjectsLocal();
         updateHudCounters();
         initMap2D();
-        // Conexión y sincronización automática en segundo plano con Supabase
-        setTimeout(() => {
-          loadFromSupabase(true);
-        }, 400);
+        // Conexión y sincronización automática bidireccional (Móvil <-> PC) con Supabase
+        setTimeout(async () => {
+          await loadFromSupabase(true);
+          startRealtimeAndAutoSync();
+        }, 350);
+
+        window.addEventListener('focus', () => {
+          checkRemoteUpdatesAndSync();
+        });
+        window.addEventListener('online', () => {
+          flushDirtyProjectsToSupabase(true).then(() => checkRemoteUpdatesAndSync());
+        });
+        window.addEventListener('pagehide', () => {
+          if (dirtyProjectIds.size > 0) flushDirtyProjectsToSupabase(true);
+        });
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) {
+            if (dirtyProjectIds.size > 0) flushDirtyProjectsToSupabase(true);
+          } else {
+            checkRemoteUpdatesAndSync();
+          }
+        });
       } catch (err) {
         console.error('Error crítico al arrancar la aplicación:', err);
       }
