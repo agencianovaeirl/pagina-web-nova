@@ -1716,6 +1716,17 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       return `${baseUrl}/storage/v1/object/public/${bucket}/${cleanPath}`;
     }
 
+    function formatPropDisplayImageUrl(rawPath, maxWidth = 1400) {
+      const resolved = resolvePropMediaUrl(rawPath, '');
+      if (!resolved) return '';
+      // Evita el límite ELIMIT (>25 MP) de ImageKit al renderizar fotos originales muy grandes
+      if (/^https?:\/\/ik\.imagekit\.io\//i.test(resolved) && !/\.pdf(\?|$)/i.test(resolved) && !/[?&]tr=/.test(resolved)) {
+        const sep = resolved.includes('?') ? '&' : '?';
+        return `${resolved}${sep}tr=w-${maxWidth},q-85`;
+      }
+      return resolved;
+    }
+
     function isExcludedProject(p) {
       if (!p) return true;
       const id = String(p.id || '').toLowerCase();
@@ -4023,9 +4034,9 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       const rawImg3 = hasField('image3') ? targetProj.image3 : '';
 
       const slides = [
-        { col: 'image1', url: resolvePropMediaUrl(rawImg1, '') },
-        { col: 'image2', url: resolvePropMediaUrl(rawImg2, '') },
-        { col: 'image3', url: resolvePropMediaUrl(rawImg3, '') }
+        { col: 'image1', url: formatPropDisplayImageUrl(rawImg1, 1400) },
+        { col: 'image2', url: formatPropDisplayImageUrl(rawImg2, 1400) },
+        { col: 'image3', url: formatPropDisplayImageUrl(rawImg3, 1400) }
       ].filter(item => Boolean(item.url));
 
       return slides.length ? slides : [{ col: 'fallback', url: 'assets/cabana-bosque.jpg' }];
@@ -4220,7 +4231,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           frameEl.src = '';
         }
         if (imgEl) {
-          imgEl.src = resolvedUrl;
+          imgEl.src = formatPropDisplayImageUrl(resolvedUrl, 1800);
           imgEl.classList.remove('hidden');
         }
       }
