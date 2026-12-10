@@ -877,7 +877,7 @@
           <div class="grid grid-cols-3 gap-1.5">
             <div>
               <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">Color</label>
-              <select id="selEditorLineColor" class="w-full bg-slate-950/80 border border-white/15 rounded-xl px-2 py-1.5 text-xs text-white">
+              <select id="selEditorLineColor" onchange="if(selectedCustomLineId) editSelectedLine()" class="w-full bg-slate-950/80 border border-white/15 rounded-xl px-2 py-1.5 text-xs text-white">
                 <option value="#38bdf8" selected>Cian</option>
                 <option value="#fbbf24">Amarillo</option>
                 <option value="#10b981">Verde</option>
@@ -887,7 +887,7 @@
             </div>
             <div>
               <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">Grosor</label>
-              <select id="selEditorLineWidth" class="w-full bg-slate-950/80 border border-white/15 rounded-xl px-2 py-1.5 text-xs text-white">
+              <select id="selEditorLineWidth" onchange="if(selectedCustomLineId) editSelectedLine()" class="w-full bg-slate-950/80 border border-white/15 rounded-xl px-2 py-1.5 text-xs text-white">
                 <option value="1.5">1.5 px</option>
                 <option value="2.5" selected>2.5 px</option>
                 <option value="4">4 px</option>
@@ -895,7 +895,7 @@
             </div>
             <div>
               <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">Estilo</label>
-              <select id="selEditorLineDash" class="w-full bg-slate-950/80 border border-white/15 rounded-xl px-2 py-1.5 text-xs text-white">
+              <select id="selEditorLineDash" onchange="if(selectedCustomLineId) editSelectedLine()" class="w-full bg-slate-950/80 border border-white/15 rounded-xl px-2 py-1.5 text-xs text-white">
                 <option value="solid" selected>Continua</option>
                 <option value="dashed">Punteada</option>
               </select>
@@ -909,9 +909,12 @@
             <div>🟢 Mover trazo completo · 🟡 Escalar · 🔵 Rotar · 🔴 Borrar</div>
           </div>
 
-          <div id="lineDraftStatusContainer" class="hidden p-2 rounded-xl bg-sky-500/15 border border-sky-400/40 text-[10.5px] text-sky-200 flex items-center justify-between">
-            <span id="lineDraftStatusText">Marcando vértices en mapa (0 puntos)...</span>
-            <button onclick="cancelDrawingLine()" type="button" class="text-rose-400 hover:text-rose-300 font-bold text-[10px] px-1.5 py-0.5 rounded bg-black/40">Cancelar</button>
+          <div id="lineDraftStatusContainer" class="hidden p-2 rounded-xl bg-sky-500/15 border border-sky-400/40 text-[10.5px] text-sky-200 flex items-center justify-between gap-1.5">
+            <span id="lineDraftStatusText" class="truncate">Marcando vértices en mapa (0 puntos)...</span>
+            <div class="flex items-center gap-1 shrink-0">
+              <button onclick="undoLastLineDraftPoint()" type="button" class="text-amber-300 hover:text-amber-200 font-bold text-[10px] px-1.5 py-0.5 rounded bg-black/40 cursor-pointer" title="Deshacer último vértice">↩ Deshacer</button>
+              <button onclick="cancelDrawingLine()" type="button" class="text-rose-400 hover:text-rose-300 font-bold text-[10px] px-1.5 py-0.5 rounded bg-black/40 cursor-pointer">Cancelar</button>
+            </div>
           </div>
 
           <div class="grid grid-cols-3 gap-1.5 pt-1">
@@ -1503,6 +1506,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     let customLineDraftPoints = [];
     let draftPolyline = null;
     let draftMarkers = [];
+    let pendingRelocateLineVertex = null;
+    let lastLineDraftClickAt = 0;
 
     // Sistema de localización de puntos y navegación estilo Google Maps ("Iniciar RUTA")
     let clickedLocationLayer = null;
@@ -2077,7 +2082,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           }
         });
 
-        // Clic en el mapa (cerrar dropdown, añadir vértice o localizar punto específico con ruta)
+        // Clic en el mapa (cerrar dropdown, añadir vértice, reubicar vértice de línea o localizar punto específico con ruta)
         map2d.on('click', (e) => {
           if (isProjectsDropdownOpen) {
             toggleProjectsDropdown(false);
@@ -2090,6 +2095,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             addCustomLineDraftPoint(e.latlng);
             return;
           }
+          if (pendingRelocateLineVertex) {
+            applyPendingLineVertexRelocate(e.latlng);
+            return;
+          }
           if (selectedLotId) {
             selectedLotId = null;
             renderAllProjectsAndLots();
@@ -2100,11 +2109,14 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
           }
         });
 
-        // Doble clic en modo dibujo para finalizar polígono
+        // Doble clic en modo dibujo para finalizar polígono o línea
         map2d.on('dblclick', (e) => {
           if (isDrawingPolygon) {
             L.DomEvent.stop(e);
             finishDrawingPolygon();
+          } else if (isDrawingCustomLine) {
+            L.DomEvent.stop(e);
+            finishDrawingLineOnMap();
           }
         });
 
@@ -2313,6 +2325,21 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
         const pinMarker = L.marker([pinLat, pinLng], { icon: pinIcon, zIndexOffset: 500 });
         pinMarker.on('click', (e) => {
+          if (isDrawingPolygon) {
+            L.DomEvent.stopPropagation(e);
+            addDrawVertex(e.latlng);
+            return;
+          }
+          if (isDrawingCustomLine) {
+            L.DomEvent.stopPropagation(e);
+            addCustomLineDraftPoint(e.latlng);
+            return;
+          }
+          if (pendingRelocateLineVertex) {
+            L.DomEvent.stopPropagation(e);
+            applyPendingLineVertexRelocate(e.latlng);
+            return;
+          }
           L.DomEvent.stopPropagation(e);
           switchProject(proj.id, true);
         });
@@ -2343,6 +2370,14 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             poly.on('click', (e) => {
               if (isDrawingPolygon) return;
               L.DomEvent.stopPropagation(e);
+              if (isDrawingCustomLine) {
+                addCustomLineDraftPoint(e.latlng);
+                return;
+              }
+              if (pendingRelocateLineVertex) {
+                applyPendingLineVertexRelocate(e.latlng);
+                return;
+              }
               if (!isCurrent) {
                 switchProject(proj.id, false);
               }
@@ -2395,62 +2430,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       });
 
       // Renderizar líneas y delimitaciones del proyecto (Multivértice)
-      if (customLinesLayerGroup) {
-        customLinesLayerGroup.clearLayers();
-        if (currentProject && currentProject.visible !== false && (!isNavigatingMode || (navTargetProjectId && currentProject.id === navTargetProjectId))) {
-          (currentProject?.custom_lines || []).forEach(line => {
-            const pts = getLineLatLngPoints(line);
-            if (pts.length < 2) return;
-            const isSel = line.id === selectedCustomLineId;
-            const latLngs = pts.map(p => [p.lat, p.lng]);
-            const pline = L.polyline(latLngs, {
-              color: isSel ? '#f59e0b' : (line.color || '#38bdf8'),
-              weight: (line.width || 2.5) + (isSel ? 2 : 0),
-              dashArray: line.dash === 'dashed' ? '6, 6' : undefined,
-              interactive: isEditorOpen
-            });
-            if (isEditorOpen) {
-              pline.on('click', (e) => {
-                L.DomEvent.stopPropagation(e);
-                selectCustomLine(line.id);
-              });
-            }
-            customLinesLayerGroup.addLayer(pline);
-          });
-        }
-      }
+      renderCustomLinesLightweight();
 
       // Renderizar textos y rótulos del proyecto
-      if (customTextsLayerGroup) {
-        customTextsLayerGroup.clearLayers();
-        if (currentProject && currentProject.visible !== false && (!isNavigatingMode || (navTargetProjectId && currentProject.id === navTargetProjectId))) {
-          (currentProject?.custom_texts || []).forEach(t => {
-            if (typeof t.lat !== 'number' || typeof t.lng !== 'number') return;
-            const isSel = t.id === selectedCustomTextId;
-            const rot = t.rotation || 0;
-            const size = t.size || 11;
-            const txtIcon = L.divIcon({
-              className: 'custom-map-text-icon',
-              html: `
-                <div class="custom-map-text-inner ${isSel ? 'is-selected' : ''}" style="color:${t.color || '#ffffff'}; font-size:${size}px;">
-                  ${escapeHtml(t.text || '')}
-                </div>
-              `,
-              iconSize: [0, 0]
-            });
-            const marker = L.marker([t.lat, t.lng], { icon: txtIcon, interactive: isEditorOpen });
-            marker._customTextRot = rot;
-            marker._textSize = size;
-            if (isEditorOpen) {
-              marker.on('click', (e) => {
-                L.DomEvent.stopPropagation(e);
-                selectCustomText(t.id);
-              });
-            }
-            customTextsLayerGroup.addLayer(marker);
-          });
-        }
-      }
+      renderCustomTextsLightweight();
 
       updateLabelsVisibilityByZoom();
       updateHudCounters();
@@ -3698,6 +3681,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         rebuildEditorHandles();
       } else {
         cancelDrawingPolygon();
+        cancelDrawingLine();
+        pendingRelocateLineVertex = null;
         drawer.classList.add('hidden');
         if (projWrap) projWrap.classList.remove('hidden');
         btn.classList.add('bg-amber-400', 'hover:bg-amber-300');
@@ -4874,10 +4859,14 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     function getLineLatLngPoints(line) {
       if (!line) return [];
       if (Array.isArray(line.points) && line.points.length >= 2) {
-        return line.points.map(p => ({ lat: Number(p.lat), lng: Number(p.lng) }));
+        return line.points.map(p => {
+          if (Array.isArray(p) && p.length >= 2) return { lat: Number(p[0]), lng: Number(p[1]) };
+          if (p && typeof p === 'object') return { lat: Number(p.lat ?? p.latitude), lng: Number(p.lng ?? p.lon ?? p.longitude) };
+          return null;
+        }).filter(p => p && isFinite(p.lat) && isFinite(p.lng));
       }
-      if (typeof line.lat1 === 'number' && typeof line.lat2 === 'number') {
-        return [{ lat: line.lat1, lng: line.lng1 }, { lat: line.lat2, lng: line.lng2 }];
+      if (isFinite(Number(line.lat1)) && isFinite(Number(line.lng1)) && isFinite(Number(line.lat2)) && isFinite(Number(line.lng2))) {
+        return [{ lat: Number(line.lat1), lng: Number(line.lng1) }, { lat: Number(line.lat2), lng: Number(line.lng2) }];
       }
       return [];
     }
@@ -5026,8 +5015,11 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
     function startDrawingLineOnMap() {
       if (!currentProject || !map2d) return;
+      if (isDrawingPolygon) cancelDrawingPolygon();
+      pendingRelocateLineVertex = null;
       isDrawingCustomLine = true;
       customLineDraftPoints = [];
+      lastLineDraftClickAt = 0;
       clearLineDraft();
 
       const btn = document.getElementById('btnStartDrawLine');
@@ -5040,22 +5032,29 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       if (stContainer) stContainer.classList.remove('hidden');
       if (stText) stText.textContent = 'Haz clic en el mapa para marcar vértices (0 pts)...';
 
+      if (map2d.doubleClickZoom) map2d.doubleClickZoom.disable();
       map2d.getContainer().style.cursor = 'crosshair';
-      map2d.on('click', onLineMapClick);
-      map2d.on('dblclick', onLineMapDblClick);
-      showToast('📐 Haz clic en el mapa para trazar los vértices de la línea. Pulsa "Terminar" o haz doble clic para concluir.');
+      showToast('📐 Haz clic en el mapa para trazar la línea. Pulsa "Terminar" o haz doble clic para guardar.');
     }
 
-    function onLineMapClick(e) {
-      if (!isDrawingCustomLine) return;
-      customLineDraftPoints.push({ lat: e.latlng.lat, lng: e.latlng.lng });
+    function addCustomLineDraftPoint(latlng) {
+      if (!isDrawingCustomLine || !latlng || !isFinite(latlng.lat) || !isFinite(latlng.lng)) return;
+      const now = Date.now();
+      if (customLineDraftPoints.length > 0 && (now - lastLineDraftClickAt) < 220) {
+        const prev = customLineDraftPoints[customLineDraftPoints.length - 1];
+        if (haversineMeters(prev.lat, prev.lng, latlng.lat, latlng.lng) < 0.8) {
+          return;
+        }
+      }
+      lastLineDraftClickAt = now;
+      customLineDraftPoints.push({ lat: Number(latlng.lat), lng: Number(latlng.lng) });
       updateLineDraftDisplay();
     }
 
-    function onLineMapDblClick(e) {
-      if (!isDrawingCustomLine) return;
-      L.DomEvent.stopPropagation(e);
-      finishDrawingLineOnMap();
+    function undoLastLineDraftPoint() {
+      if (!isDrawingCustomLine || customLineDraftPoints.length === 0) return;
+      customLineDraftPoints.pop();
+      updateLineDraftDisplay();
     }
 
     function updateLineDraftDisplay() {
@@ -5069,29 +5068,32 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         btn.innerHTML = `<span>⏹️ Terminar (${count})</span>`;
       }
 
-      if (draftPolyline && map2d) {
-        map2d.removeLayer(draftPolyline);
-        draftPolyline = null;
-      }
+      clearLineDraft();
+
       if (count >= 2 && map2d) {
         const colorVal = document.getElementById('selEditorLineColor')?.value || '#38bdf8';
+        const widthVal = Number(document.getElementById('selEditorLineWidth')?.value) || 2.5;
+        const dashVal = document.getElementById('selEditorLineDash')?.value || 'solid';
         draftPolyline = L.polyline(customLineDraftPoints.map(p => [p.lat, p.lng]), {
           color: colorVal,
-          weight: 3,
-          dashArray: '6, 6'
+          weight: widthVal,
+          dashArray: dashVal === 'dashed' ? '6, 6' : undefined,
+          interactive: false
         }).addTo(map2d);
       }
 
       if (count > 0 && map2d) {
-        const lastPt = customLineDraftPoints[count - 1];
-        const m = L.circleMarker([lastPt.lat, lastPt.lng], {
-          radius: 5,
-          color: '#ffffff',
-          fillColor: '#38bdf8',
-          fillOpacity: 1,
-          weight: 2
-        }).addTo(map2d);
-        draftMarkers.push(m);
+        customLineDraftPoints.forEach((pt, idx) => {
+          const m = L.circleMarker([pt.lat, pt.lng], {
+            radius: idx === count - 1 ? 6 : 4.5,
+            color: '#ffffff',
+            fillColor: idx === count - 1 ? '#10b981' : '#38bdf8',
+            fillOpacity: 1,
+            weight: 2,
+            interactive: false
+          }).addTo(map2d);
+          draftMarkers.push(m);
+        });
       }
     }
 
@@ -5125,6 +5127,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       cancelDrawingLine();
 
       selectedCustomLineId = newId;
+      selectedLotId = null;
+      selectedCustomTextId = null;
       currentProject.updated_at = new Date().toISOString();
       saveProjectsLocal();
       renderAllProjectsAndLots();
@@ -5137,6 +5141,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     function cancelDrawingLine() {
       isDrawingCustomLine = false;
       customLineDraftPoints = [];
+      lastLineDraftClickAt = 0;
       clearLineDraft();
 
       const btn = document.getElementById('btnStartDrawLine');
@@ -5149,8 +5154,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
       if (map2d) {
         map2d.getContainer().style.cursor = '';
-        map2d.off('click', onLineMapClick);
-        map2d.off('dblclick', onLineMapDblClick);
+        if (map2d.doubleClickZoom) map2d.doubleClickZoom.enable();
       }
     }
 
@@ -5166,6 +5170,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
     }
 
     function selectCustomLine(id) {
+      pendingRelocateLineVertex = null;
       selectedCustomLineId = id;
       selectedLotId = null;
       selectedCustomTextId = null;
@@ -5198,6 +5203,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       saveProjectsLocal();
       renderAllProjectsAndLots();
       renderEditorLinesList();
+      rebuildEditorHandles();
       showToast('Línea actualizada.');
       saveToSupabase();
     }
@@ -5208,12 +5214,14 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         showToast('Selecciona primero una línea a eliminar.');
         return;
       }
+      pendingRelocateLineVertex = null;
       currentProject.custom_lines = (currentProject.custom_lines || []).filter(x => x.id !== targetId);
       if (selectedCustomLineId === targetId) selectedCustomLineId = null;
       currentProject.updated_at = new Date().toISOString();
       saveProjectsLocal();
       renderAllProjectsAndLots();
       renderEditorLinesList();
+      rebuildEditorHandles();
       showToast('Línea eliminada.');
       saveToSupabase();
     }
@@ -5728,30 +5736,19 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               // AL DARLE CLICK EN EL VÉRTICE: activar modo interactivo para modificar su posición
               vm.on('click', (e) => {
                 L.DomEvent.stopPropagation(e);
-                showToast(`📍 Vértice ${vIdx + 1} de la línea seleccionado: Haz clic en el mapa donde quieras ubicarlo (o arrástralo).`);
-                
+                pendingRelocateLineVertex = { lineId: l.id, vIdx };
+                showToast(`📍 Vértice ${vIdx + 1} seleccionado: Arrástralo o haz clic en el mapa para reubicarlo.`);
+
                 const el = vm.getElement();
                 if (el) {
-                  el.style.transform = (el.style.transform || '') + ' scale(1.4)';
                   el.style.filter = 'drop-shadow(0 0 8px #38bdf8)';
                 }
-
-                const relocateVertexHandler = (mapEvt) => {
-                  pts[vIdx] = { lat: mapEvt.latlng.lat, lng: mapEvt.latlng.lng };
-                  syncLineBoundsAndProps(l);
-                  saveProjectsLocal();
-                  renderAllProjectsAndLots();
-                  rebuildEditorHandles();
-                  saveToSupabase();
-                  showToast(`✅ Vértice ${vIdx + 1} de la línea reubicado.`);
-                };
-
-                map2d.once('click', relocateVertexHandler);
               });
 
               // Clic derecho en vértice para eliminarlo (si tiene más de 2 vértices)
               vm.on('contextmenu', (e) => {
                 L.DomEvent.stopPropagation(e);
+                pendingRelocateLineVertex = null;
                 if (pts.length > 2) {
                   pts.splice(vIdx, 1);
                   syncLineBoundsAndProps(l);
@@ -5784,12 +5781,14 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
                 });
                 addMarker.on('click', (e) => {
                   L.DomEvent.stopPropagation(e);
+                  pendingRelocateLineVertex = null;
                   pts.splice(vIdx + 1, 0, { lat: midSegLat, lng: midSegLng });
                   syncLineBoundsAndProps(l);
                   saveProjectsLocal();
                   renderAllProjectsAndLots();
                   rebuildEditorHandles();
                   renderEditorLinesList();
+                  saveToSupabase();
                   showToast('Nuevo vértice insertado.');
                 });
                 editorHandlesGroup.addLayer(addMarker);
@@ -5803,7 +5802,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               draggable: true,
               zIndexOffset: 960
             });
-            moveLineM.on('dragstart', (e) => { prevMidLL = e.target.getLatLng(); });
+            moveLineM.on('dragstart', (e) => { pendingRelocateLineVertex = null; prevMidLL = e.target.getLatLng(); });
             moveLineM.on('drag', (e) => {
               const cur = e.target.getLatLng();
               const dLat = cur.lat - prevMidLL.lat;
@@ -5817,6 +5816,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               saveProjectsLocal();
               renderAllProjectsAndLots();
               rebuildEditorHandles();
+              renderEditorLinesList();
+              saveToSupabase();
             });
             editorHandlesGroup.addLayer(moveLineM);
 
@@ -5841,6 +5842,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               zIndexOffset: 955
             });
             resLineM.on('dragstart', () => {
+              pendingRelocateLineVertex = null;
               snapLinePts = pts.map(p => ({ ...p }));
             });
             resLineM.on('drag', (e) => {
@@ -5860,7 +5862,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             });
             resLineM.on('dragend', () => {
               saveProjectsLocal();
+              renderAllProjectsAndLots();
               rebuildEditorHandles();
+              renderEditorLinesList();
+              saveToSupabase();
             });
             editorHandlesGroup.addLayer(resLineM);
 
@@ -5881,6 +5886,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
               zIndexOffset: 955
             });
             rotLineM.on('dragstart', (e) => {
+              pendingRelocateLineVertex = null;
               snapRotPts = pts.map(p => ({ ...p }));
               const cur = e.target.getLatLng();
               const off = latLngToOffsetMeters(midLat, midLng, cur.lat, cur.lng);
@@ -5902,7 +5908,10 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             });
             rotLineM.on('dragend', () => {
               saveProjectsLocal();
+              renderAllProjectsAndLots();
               rebuildEditorHandles();
+              renderEditorLinesList();
+              saveToSupabase();
             });
             editorHandlesGroup.addLayer(rotLineM);
 
@@ -6300,6 +6309,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       if (!customTextsLayerGroup) return;
       customTextsLayerGroup.clearLayers();
       if (!currentProject || currentProject.visible === false) return;
+      if (isNavigatingMode && (!navTargetProjectId || currentProject.id !== navTargetProjectId)) return;
       (currentProject?.custom_texts || []).forEach(t => {
         if (typeof t.lat !== 'number' || typeof t.lng !== 'number') return;
         const isSel = t.id === selectedCustomTextId;
@@ -6319,7 +6329,16 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         marker._textSize = size;
         if (isEditorOpen) {
           marker.on('click', (e) => {
+            if (isDrawingPolygon) return;
             L.DomEvent.stopPropagation(e);
+            if (isDrawingCustomLine) {
+              addCustomLineDraftPoint(e.latlng);
+              return;
+            }
+            if (pendingRelocateLineVertex) {
+              applyPendingLineVertexRelocate(e.latlng);
+              return;
+            }
             selectCustomText(t.id);
           });
         }
@@ -6328,10 +6347,33 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       updateLabelsVisibilityByZoom();
     }
 
+    function applyPendingLineVertexRelocate(latlng) {
+      if (!pendingRelocateLineVertex || !currentProject || !latlng) {
+        pendingRelocateLineVertex = null;
+        return;
+      }
+      const { lineId, vIdx } = pendingRelocateLineVertex;
+      pendingRelocateLineVertex = null;
+      const l = (currentProject.custom_lines || []).find(x => x.id === lineId);
+      if (!l || !Array.isArray(l.points) || !l.points[vIdx]) return;
+
+      l.points[vIdx] = { lat: Number(latlng.lat), lng: Number(latlng.lng) };
+      syncLineBoundsAndProps(l);
+      currentProject.updated_at = new Date().toISOString();
+      saveProjectsLocal();
+      renderAllProjectsAndLots();
+      rebuildEditorHandles();
+      renderEditorLinesList();
+      saveToSupabase();
+      showToast(`✅ Vértice ${vIdx + 1} de la línea reubicado.`);
+    }
+
     function renderCustomLinesLightweight() {
       if (!customLinesLayerGroup) return;
       customLinesLayerGroup.clearLayers();
       if (!currentProject || currentProject.visible === false) return;
+      if (isNavigatingMode && (!navTargetProjectId || currentProject.id !== navTargetProjectId)) return;
+
       (currentProject?.custom_lines || []).forEach(line => {
         const pts = getLineLatLngPoints(line);
         if (pts.length < 2) return;
@@ -6339,15 +6381,36 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         const latLngs = pts.map(p => [p.lat, p.lng]);
         const pline = L.polyline(latLngs, {
           color: isSel ? '#f59e0b' : (line.color || '#38bdf8'),
-          weight: (line.width || 2.5) + (isSel ? 2 : 0),
+          weight: (Number(line.width) || 2.5) + (isSel ? 2 : 0),
           dashArray: line.dash === 'dashed' ? '6, 6' : undefined,
           interactive: isEditorOpen
         });
+
+        const handleLineClick = (e) => {
+          if (isDrawingPolygon) return;
+          L.DomEvent.stopPropagation(e);
+          if (isDrawingCustomLine) {
+            addCustomLineDraftPoint(e.latlng);
+            return;
+          }
+          if (pendingRelocateLineVertex) {
+            applyPendingLineVertexRelocate(e.latlng);
+            return;
+          }
+          selectCustomLine(line.id);
+        };
+
         if (isEditorOpen) {
-          pline.on('click', (e) => {
-            L.DomEvent.stopPropagation(e);
-            selectCustomLine(line.id);
+          // Capa de clic amplia (16px invisible) para facilitar selección de líneas finas
+          const hitPline = L.polyline(latLngs, {
+            color: '#000000',
+            weight: Math.max(16, (Number(line.width) || 2.5) + 12),
+            opacity: 0.01,
+            interactive: true
           });
+          hitPline.on('click', handleLineClick);
+          customLinesLayerGroup.addLayer(hitPline);
+          pline.on('click', handleLineClick);
         }
         customLinesLayerGroup.addLayer(pline);
       });
@@ -6795,7 +6858,6 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
             foto4: resolvePropMediaUrl(p.foto4 || '', '') || null,
             feat1_icon: 'verified',
             feat1_text: p.feat1Text || 'Título SUNARP',
-            feat2_icon: 'bolt',
             feat2_text: p.feat2Text || 'Servicios Listos',
             coords: coordsStr,
             ubicacion_gps: coordsStr,
