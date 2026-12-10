@@ -2287,8 +2287,8 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
         // Si el proyecto tiene la visualización desactivada, no dibujar ninguno de sus objetos (polígonos, etiquetas ni pin)
         if (!isVisible) return;
 
-        // Al iniciar la ruta ("Iniciar RUTA"), ocultar los demás proyectos
-        if (isNavigatingMode && proj.id !== navTargetProjectId) return;
+        // Al iniciar la ruta ("Iniciar RUTA"), ocultar solo los demás proyectos
+        if (isNavigatingMode && navTargetProjectId && proj.id !== navTargetProjectId) return;
 
         // 1. Pin flotante del proyecto
         let pinLat = proj.lat || DEFAULT_LAT;
@@ -2565,15 +2565,48 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       showToast(`📍 ${lot.code || 'Lote'} seleccionado · Pulsa "Iniciar RUTA" para ir.`);
     }
 
+    function findNearestProjectForLatLng(latlng, maxDistMeters = 1000) {
+      if (!latlng || !Array.isArray(projects) || !projects.length) return null;
+      let bestProj = null;
+      let bestDist = Infinity;
+      projects.forEach(p => {
+        if (!p || p.visible === false) return;
+        const pts = [];
+        if (isFinite(Number(p.lat)) && isFinite(Number(p.lng))) {
+          pts.push({ lat: Number(p.lat), lng: Number(p.lng) });
+        }
+        (p.lotes || []).forEach(l => {
+          if (Array.isArray(l.coords) && l.coords.length >= 3) {
+            pts.push(getPolygonCentroid(l.coords));
+          }
+        });
+        pts.forEach(pt => {
+          const d = haversineMeters(latlng.lat, latlng.lng, pt.lat, pt.lng);
+          if (d < bestDist) {
+            bestDist = d;
+            bestProj = p;
+          }
+        });
+      });
+      return bestDist <= maxDistMeters ? bestProj : null;
+    }
+
     function selectDestinationForMapLocation(latlng) {
       if (!latlng || typeof latlng.lat !== 'number') return;
       if (isNavigatingMode) stopGoogleMapsNavigation(true);
+      const nearbyProj = findNearestProjectForLatLng(latlng, 1000);
+      const targetProj = nearbyProj || currentProject || null;
+      if (nearbyProj && (!currentProject || currentProject.id !== nearbyProj.id)) {
+        currentProject = nearbyProj;
+        syncProjectFormUI();
+        renderAllProjectsAndLots();
+      }
       currentDestinationCoords = {
         lat: latlng.lat,
         lng: latlng.lng,
-        projId: null,
-        label: 'Punto Seleccionado',
-        projName: 'Ubicación en el mapa',
+        projId: targetProj ? targetProj.id : null,
+        label: nearbyProj ? `${nearbyProj.nombre || 'Proyecto'} · Punto` : 'Punto Seleccionado',
+        projName: targetProj ? (targetProj.nombre || 'Ubicación en el mapa') : 'Ubicación en el mapa',
         lotCode: 'Punto',
         area: null,
         price: null,
@@ -2819,11 +2852,17 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
     function activateNavigationHud(userLat, userLng, destLat, destLng, destLabel, totalDistMeters, totalDurSec) {
       isNavigatingMode = true;
-      navTargetProjectId = (currentDestinationCoords && currentDestinationCoords.projId) ? currentDestinationCoords.projId : null;
+      navTargetProjectId = (currentDestinationCoords && currentDestinationCoords.projId)
+        ? currentDestinationCoords.projId
+        : (currentProject ? currentProject.id : null);
+      if (navTargetProjectId && (!currentProject || currentProject.id !== navTargetProjectId)) {
+        const targetProj = projects.find(p => p.id === navTargetProjectId);
+        if (targetProj) currentProject = targetProj;
+      }
       navFollowCamera = true;
       setStartRouteDockActiveUI(true);
 
-      // Ocultar los demás proyectos durante la ruta
+      // Ocultar los demás proyectos durante la ruta (manteniendo visibles los polígonos del proyecto destino)
       renderAllProjectsAndLots();
 
       // Ocultar controles superiores para despejar la vista de navegación
@@ -3031,6 +3070,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
     function drawRouteOnMap(geometry, userLatLng, destLatLng, destLabel, distKm, durMin, heading = 0) {
       if (!map2d) return;
+      if (clickedLocationLayer) clickedLocationLayer.clearLayers();
       if (!activeRouteLayer) {
         activeRouteLayer = L.layerGroup().addTo(map2d);
       }
@@ -3610,6 +3650,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
 
     function frameAllProjects() {
       stopAutoPilot();
+      if (isNavigatingMode) stopGoogleMapsNavigation(true);
       const allPts = [];
       projects.forEach(p => {
         if (p && typeof p.lat === 'number' && typeof p.lng === 'number') allPts.push([p.lat, p.lng]);
@@ -6309,7 +6350,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       if (!customTextsLayerGroup) return;
       customTextsLayerGroup.clearLayers();
       if (!currentProject || currentProject.visible === false) return;
-      if (isNavigatingMode && (!navTargetProjectId || currentProject.id !== navTargetProjectId)) return;
+      if (isNavigatingMode && navTargetProjectId && currentProject.id !== navTargetProjectId) return;
       (currentProject?.custom_texts || []).forEach(t => {
         if (typeof t.lat !== 'number' || typeof t.lng !== 'number') return;
         const isSel = t.id === selectedCustomTextId;
@@ -6372,7 +6413,7 @@ CREATE POLICY "Escritura autorizada de propiedades" ON public.nova_propiedades F
       if (!customLinesLayerGroup) return;
       customLinesLayerGroup.clearLayers();
       if (!currentProject || currentProject.visible === false) return;
-      if (isNavigatingMode && (!navTargetProjectId || currentProject.id !== navTargetProjectId)) return;
+      if (isNavigatingMode && navTargetProjectId && currentProject.id !== navTargetProjectId) return;
 
       (currentProject?.custom_lines || []).forEach(line => {
         const pts = getLineLatLngPoints(line);
